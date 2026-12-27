@@ -14,6 +14,7 @@ import type {
 } from "@zcode/shared";
 import type { IMcpSyncService } from "./mcpSync.js";
 import { createMcpDataSyncMethods } from "../data-sync/node.js";
+import { getUserZCodeRootDir } from "#src/paths.js";
 import { createServiceLogger } from "../logger/serviceLogger.js";
 
 const logger = createServiceLogger("mcp-sync");
@@ -114,6 +115,9 @@ function buildDirectoryConfigPath(
     throw new Error(
       `Missing workspace path for ${descriptor.directorySource} workspace MCP config`,
     );
+  }
+  if (scope === "user" && descriptor.directorySource === "zcode") {
+    return join(getUserZCodeRootDir(baseDir), ...descriptor.userConfigDirSegments.slice(1), descriptor.fileName);
   }
   const segments =
     scope === "user" ? descriptor.userConfigDirSegments : descriptor.workspaceConfigDirSegments;

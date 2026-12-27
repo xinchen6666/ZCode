@@ -3337,7 +3337,12 @@ parentPort.on("message", async (e: Electron.MessageEvent) => {
     } as const;
     const confirmationPort = e.ports[0];
     const services = activeServices;
-    if (!services || !desktopDataBaseDirMigration || disposeHostResourcesInFlight) {
+    if (
+      ZCODE_PRODUCT_FLAVOR === "redbox" ||
+      !services ||
+      !desktopDataBaseDirMigration ||
+      disposeHostResourcesInFlight
+    ) {
       confirmationPort?.close();
       parentPort.postMessage({ ...response, ok: false });
       return;
@@ -4239,7 +4244,9 @@ parentPort.on("message", async (e: Electron.MessageEvent) => {
                 dataRoot: getZCodeDataRootDir(),
                 release: resolvePreinstalledToolsRelease({
                   runtimeEnv: resolveZCodeRuntimeEnv(process.env),
-                  productFlavor: ZCODE_PRODUCT_FLAVOR,
+                  // 与 Main 的预装工具进程保持相同渠道，工具目录仍位于个人数据根。
+                  productFlavor:
+                    ZCODE_PRODUCT_FLAVOR === "redbox" ? "production" : ZCODE_PRODUCT_FLAVOR,
                 }),
               }),
               onAppControlServiceCreated: (handle) => {

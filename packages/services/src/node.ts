@@ -50,7 +50,7 @@ export type {
 } from "#src/app-control/contract.js";
 export { createRemoteProjectService } from "#src/remote-projects/index.js";
 import { getZCodeDataRootDir as projectDataRoot } from "#src/paths.js";
-import { getDataBaseDir } from "#src/paths.js";
+import { getDataBaseDir, getProductAgentSessionDbPath, getUserZCodeRootDir } from "#src/paths.js";
 import { createGitWorktreeRepo } from "#src/git/managed-worktree/index.js";
 import { createGitCommandProvider } from "#src/git/providers/gitCommandProvider.js";
 import { HOST_WORKTREE_COMMAND } from "#src/zcode-agent/zcodeAgent.js";
@@ -89,6 +89,7 @@ import {
   type ProviderProvisioningSourceTrigger,
   toBearerAuthorization,
   ZCODE_CLIENT_LANGUAGE_ENV,
+  ZCODE_PRODUCT_FLAVOR,
 } from "@zcode/shared";
 
 export {
@@ -159,6 +160,8 @@ export {
   updateJsonObjectFile,
 } from "./fs/atomicFileUtils.js";
 export {
+  applyProductStorageEnv,
+  getProductBootstrapSettingsFile,
   setDataBaseDir,
   getDataBaseDir,
   getZCodeDataRootDir,
@@ -1216,7 +1219,7 @@ export { isOfficialCuaPluginEnabledForWorkspace };
 
 export function hasGlobalCliZCodeCuaServer(env: NodeJS.ProcessEnv = process.env): boolean {
   const home = env.HOME?.trim() || homedir();
-  const configPath = join(home, ".zcode", "cli", "config.json");
+  const configPath = join(getUserZCodeRootDir(home), "cli", "config.json");
   let parsed: unknown;
   try {
     parsed = JSON.parse(readFileSync(configPath, "utf8"));
@@ -1537,7 +1540,9 @@ export function createLocalServices(options: {
       // 跳过/命中各留一条 debug（评审 SG-02）：判定每登录一次至多一条，线上复核
       // "走了哪个证据源"有据可依；不记录完整路径，避免 home 路径进日志。
       hasAgentSessionRow: async () => {
-        const sessionDbPath = await resolveAgentSessionDbPath();
+        const sessionDbPath = ZCODE_PRODUCT_FLAVOR === "redbox"
+          ? getProductAgentSessionDbPath()
+          : await resolveAgentSessionDbPath();
         if (sessionDbPath === null) {
           onboardingEvidenceLogger.debug(
             "onboarding 会话证据源跳过：会话库路径不可镜像（相对路径或 project 级覆盖）",

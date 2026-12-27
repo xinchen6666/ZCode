@@ -5,6 +5,7 @@ export {
 export { hasTasksIndexWalFrames } from "#src/project-storage/startup-integrity.js";
 export { markTasksStoragePrepared } from "#src/session/tasksDatabase/prepared.js";
 export { getTasksIndexDatabasePath } from "#src/paths.js";
+export { applyProductStorageEnv } from "#src/project-storage/product-data-root.js";
 export { resolveDefaultZCodeAgentCommand } from "#src/zcode-agent/zcodeAgentProcessManager.js";
 export { resolveZCodeAgentSpawnCwd } from "#src/zcode-agent/zcodeAgentSpawnCwd.js";
 

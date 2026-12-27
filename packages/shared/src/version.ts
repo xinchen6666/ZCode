@@ -2,11 +2,15 @@
 // 非构建环境（如 e2e 测试的 mocha）下 define 不存在，
 // 用 typeof 检查 + fallback 避免 ReferenceError。
 declare const __ZCODE_VERSION__: string;
+declare const __ZCODE_PRODUCT_VERSION__: string;
 declare const __ZCODE_COMMIT__: string;
 declare const __ZCODE_BUILD_TIME__: string;
 
 export const ZCODE_VERSION: string =
   typeof __ZCODE_VERSION__ !== "undefined" ? __ZCODE_VERSION__ : "0.0.0-dev";
+// 发行版本仅用于产品展示。协议、服务最低版本和工具链仍使用 ZCODE_VERSION。
+export const ZCODE_PRODUCT_VERSION: string =
+  typeof __ZCODE_PRODUCT_VERSION__ !== "undefined" ? __ZCODE_PRODUCT_VERSION__ : ZCODE_VERSION;
 export const ZCODE_COMMIT: string =
   typeof __ZCODE_COMMIT__ !== "undefined" ? __ZCODE_COMMIT__ : "unknown";
 export const ZCODE_BUILD_TIME: string =

@@ -20,12 +20,14 @@ import { ZipFile } from "yazl";
 import {
   CLI_MEMORY_DIAGNOSTIC_DIRECTORY,
   CLI_MEMORY_FILE_PATTERN,
+  ZCODE_PRODUCT_FLAVOR,
   sanitizeSensitiveLogChunk,
 } from "@zcode/shared";
 
 import {
   createFeedbackDiagnosticArchive,
   getAppConfigDir,
+  getZCodeDataRootDir,
   getExportLogDir as getDefaultExportLogDir,
   getExportLogStageDir as getDefaultExportLogStageDir,
   getFeedbackLogArchiveDir as getDefaultFeedbackLogArchiveDir,
@@ -37,8 +39,13 @@ function getZCodeDataDir() {
   return getAppConfigDir();
 }
 
+function getDiagnosticRoot() {
+  // 反馈附件不能从用户同时安装的官方客户端读取历史数据。
+  return ZCODE_PRODUCT_FLAVOR === "redbox" ? getZCodeDataRootDir() : join(homedir(), ".zcode");
+}
+
 function getZCodeCliDir() {
-  return join(homedir(), ".zcode", "cli");
+  return join(getDiagnosticRoot(), "cli");
 }
 
 function getZCodeCliLogDir() {
@@ -51,7 +58,7 @@ function getZCodeCliLogDir() {
  * helperExitLogPathFor）。同目录下还有 `.tokens` broker 凭据，收集时必须按文件名白名单。
  */
 function getCuaHelperRunDir() {
-  return join(homedir(), ".zcode", "computer-use", "run");
+  return join(getDiagnosticRoot(), "computer-use", "run");
 }
 
 function isCuaHelperDiagnosticFileName(fileName: string): boolean {

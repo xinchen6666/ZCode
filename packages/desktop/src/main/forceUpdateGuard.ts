@@ -1,6 +1,7 @@
 import {
   DEFAULT_ZCODE_ENDPOINT_ORIGIN,
   ZCODE_VERSION,
+  ZCODE_PRODUCT_FLAVOR,
   buildZCodeEndpointUrls,
   getForceUpdateMinimalVersionFromConfig,
   resolveForceUpdateRequirement,
@@ -240,7 +241,27 @@ export async function maybeBlockStartupForForceUpdate(
 
   options.logger.warn("[force-update] 远端配置要求强制升级，阻止创建主窗口", requirement);
   options.onBlocked?.(requirement);
-  const { app, shell } = await import("electron");
+  const { app, shell, dialog } = await import("electron");
+  // 最低服务版本约束对个人版同样有效，但服务端给出的官方安装包不能替换个人版。
+  if (ZCODE_PRODUCT_FLAVOR === "redbox") {
+    const zh = options.locale === "zh-CN";
+    const text = formatForceUpdateDialogText(requirement, options.locale);
+    try {
+      await dialog.showMessageBox({
+        type: "warning",
+        title: "ZCode Redbox",
+        message: zh
+          ? "请使用基于较新 ZCode 版本的 Redbox 客户端"
+          : "Use a Redbox build based on a newer ZCode version",
+        detail: `${zh ? "官方兼容基线" : "Upstream compatibility"}\n${text.detail}`,
+        buttons: [text.quitButton],
+        noLink: true,
+      });
+    } finally {
+      app.quit();
+    }
+    return { blocked: true, requirement };
+  }
   const action = await showForceUpdatePrompt(
     formatForceUpdateDialogText(requirement, options.locale),
     options.locale,

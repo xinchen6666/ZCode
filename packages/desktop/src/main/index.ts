@@ -1,3 +1,5 @@
+// 本地路径在日志、服务单例、语言和 crashReporter 初始化前绑定，不能延后到 app.ready。
+import "./desktopEarlyDataBaseDirBootstrap.js";
 import { resolvePreinstalledToolsRelease } from "@zcode/shared/preinstalled-tools";
 import {
   spawnPreinstalledToolsProcess,
@@ -12,7 +14,7 @@ import { createRemoteConversationTelemetryDispatcher } from "@zcode/shared/conve
 import { installRequestSecurityDiagnostics } from "./request-security-edition/index.js";
 import { createLocalTtftExporter } from "./localTtftExporter.js";
 /* eslint-disable max-lines */
-import "./desktopEarlyDataBaseDirBootstrap.js";
+import { resolveBootstrapSettingsFile } from "./desktopDataBaseDirBootstrap.js";
 import "./desktopEarlyChromiumHardwareAccelerationBootstrap.js";
 import { powerMonitor, powerSaveBlocker } from "electron";
 import { crashCapturePaths } from "./appCrashCaptureBootstrap.js";
@@ -716,7 +718,7 @@ async function runBrowserCommandOnView(params: {
 let currentDesktopZoomLevel = 0;
 let currentDesktopWindowSize: DesktopWindowSize | undefined;
 const preloadPath = join(import.meta.dirname, "../preload/index.cjs");
-const settingsFile = join(homedir(), ".zcode", "v2", "setting.json");
+const settingsFile = resolveBootstrapSettingsFile();
 let activeAppShutdownPolicy = resolveAppShutdownPolicy("normal", process.platform);
 let activeAppShutdownKind: AppShutdownKind | null = null;
 const WINDOWS_AGENT_FORCE_KILL_TIMEOUT_MS = 2_000;
@@ -2516,7 +2518,10 @@ function createWindowInstance(startupBootstrap: StartupWindowBootstrap = {}) {
   return win;
 }
 
-registerDeepLinkProtocol(logger, { iconPath: linuxDesktopIntegrationIconPath });
+// 系统只保留一个 zcode:// 默认处理器；个人构建不能抢走官方的 OAuth 和支付回调。
+if (ZCODE_PRODUCT_FLAVOR !== "redbox") {
+  registerDeepLinkProtocol(logger, { iconPath: linuxDesktopIntegrationIconPath });
+}
 
 // 系统「用 ZCode 打开」文件（docs/desktop/open-file-with-zcode.md）：文件放进当前会话输入框作为附件。
 // 从微信等外部应用打开时 ZCode 不在前台，getFocusedWindow() 为空；记下最近一次聚焦的主窗口，
@@ -2663,7 +2668,7 @@ app.whenReady().then(async () => {
   let bootstrapSettings: AppSettings | undefined;
   try {
     bootstrapSettings = await mainSettingService.get();
-    if (bootstrapSettings.dataBaseDir) {
+    if (ZCODE_PRODUCT_FLAVOR !== "redbox" && bootstrapSettings.dataBaseDir) {
       setDataBaseDir(bootstrapSettings.dataBaseDir);
     }
     if (bootstrapSettings.locale) {
@@ -2722,7 +2727,8 @@ app.whenReady().then(async () => {
     dataRoot: getZCodeDataRootDir(),
     release: resolvePreinstalledToolsRelease({
       runtimeEnv: desktopRuntimeEnv,
-      productFlavor: ZCODE_PRODUCT_FLAVOR,
+      // 预装工具按上游发布渠道分发；个人身份不是新的依赖源。
+      productFlavor: ZCODE_PRODUCT_FLAVOR === "redbox" ? "production" : ZCODE_PRODUCT_FLAVOR,
     }),
     tools,
     windowsEntryShim: resolvePreinstalledEntryShimPath(),
@@ -3120,7 +3126,8 @@ app.whenReady().then(async () => {
   registerDesktopResourceTelemetry(logger);
   // 主窗口 renderer 的 60 秒 heap 样本入口；随 App 生命周期常驻，只注册一次。
   registerRendererHeapSampleIpc();
-  const defaultDataBaseDir = process.env.HOME?.trim() || homedir();
+  const defaultDataBaseDir =
+    ZCODE_PRODUCT_FLAVOR === "redbox" ? getDataBaseDir() : process.env.HOME?.trim() || homedir();
   registerDesktopZCodeDataSizeTelemetry({
     context: {
       appVersion: ZCODE_VERSION,
@@ -3147,7 +3154,7 @@ app.whenReady().then(async () => {
   // gate 照常生效，对真实用户零影响。
   const skipForceUpdateForLocalDevRuntime = !app.isPackaged;
   const forceUpdateGuardResult =
-    ZCODE_PRODUCT_FLAVOR === "production" && !skipForceUpdateForLocalDevRuntime
+    ZCODE_PRODUCT_FLAVOR !== "preview" && !skipForceUpdateForLocalDevRuntime
       ? await maybeBlockStartupForForceUpdate({
           resolveZcodeJwtToken: () => autoUpdateCredentialService.load("zcodejwttoken"),
           locale: currentApplicationLocale,
@@ -3158,7 +3165,7 @@ app.whenReady().then(async () => {
           },
         })
       : { blocked: false };
-  if (ZCODE_PRODUCT_FLAVOR !== "production") {
+  if (ZCODE_PRODUCT_FLAVOR === "preview") {
     logger.info("[force-update] Preview 跳过远端强制升级检查");
   } else if (skipForceUpdateForLocalDevRuntime) {
     logger.info("[force-update] 本地 dev 构建（未打包）跳过远端强制升级检查");

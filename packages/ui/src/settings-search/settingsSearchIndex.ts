@@ -1,4 +1,5 @@
 import type { SettingsSectionId } from "@/lib/settingsNavigation.js";
+import { ZCODE_DESKTOP_UPDATE_PREFERENCES_SUPPORTED, ZCODE_PRODUCT_FLAVOR } from "@zcode/shared";
 
 export interface SettingsSearchAvailability {
   desktop: boolean;
@@ -11,7 +12,7 @@ export interface SettingsSearchAvailability {
 }
 
 // 翻译 key 同时作为稳定定位 id；索引只描述入口，不持有任何配置值。
-export const SETTINGS_SEARCH_ITEMS = [
+const allSettingsSearchItems = [
   {
     id: "settings.taskAutoArchive",
     section: "archives",
@@ -123,7 +124,10 @@ export const SETTINGS_SEARCH_ITEMS = [
   {
     id: "settings.dataBaseDir",
     section: "general",
-    description: "settings.dataBaseDirDescription",
+    description:
+      ZCODE_PRODUCT_FLAVOR === "redbox"
+        ? "settings.dataBaseDir"
+        : "settings.dataBaseDirDescription",
     visibility: "all",
   },
   {
@@ -325,5 +329,13 @@ export const SETTINGS_SEARCH_ITEMS = [
   description: string | undefined;
   visibility: "all" | keyof SettingsSearchAvailability;
 }[];
+
+// 搜索结果必须有可定位的行，不能让用户跳到已被产品策略移除的控件。
+export const SETTINGS_SEARCH_ITEMS = ZCODE_DESKTOP_UPDATE_PREFERENCES_SUPPORTED
+  ? allSettingsSearchItems
+  : allSettingsSearchItems.filter(
+      ({ id }) =>
+        id !== "settings.receivePreviewUpdates" && id !== "settings.autoDownloadAndInstallUpdates",
+    );
 
 export type SettingsSearchId = (typeof SETTINGS_SEARCH_ITEMS)[number]["id"];

@@ -15,7 +15,8 @@ import type {
   SkillsListResult,
   SkillsCapability,
 } from "@zcode/shared";
-import { DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS } from "@zcode/shared";
+import { getUserZCodeRootDir } from "#src/paths.js";
+import { DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS, ZCODE_PRODUCT_FLAVOR } from "@zcode/shared";
 import type { ISkillsService } from "./skills.js";
 import { SKILL_FILE_NAME, walkSkillMarkdownPaths } from "./skillDiscoveryWalk.js";
 import { readInstalledPluginRoots } from "#src/plugins/installedPluginRoots.js";
@@ -38,8 +39,8 @@ interface ParsedFrontmatter {
 }
 
 const SKILL_META_FILE_NAME = "_meta.json";
-const SKILL_SETTINGS_DIR = join(resolveUserHomeDir(), ".zcode", "v2");
-const SKILL_CLI_SETTINGS_DIR = join(resolveUserHomeDir(), ".zcode", "cli");
+const SKILL_SETTINGS_DIR = join(getUserZCodeRootDir(), "v2");
+const SKILL_CLI_SETTINGS_DIR = join(getUserZCodeRootDir(), "cli");
 const SKILL_CLI_CONFIG_FILE = join(SKILL_CLI_SETTINGS_DIR, "config.json");
 const GIT_MARKER = ".git";
 const HOME_PREFIX = "~/";
@@ -85,7 +86,7 @@ function getWorkspaceAgentsSkillRoot(workspacePath: string): string {
 
 /** ZCode Agent 用户级技能目录。 */
 function getUserZcodeSkillRoot(): string {
-  return join(resolveUserHomeDir(), ".zcode", "skills");
+  return join(getUserZCodeRootDir(), "skills");
 }
 
 /** 兼容目录: 用户级 `~/.agents/skills`。 */
@@ -665,6 +666,7 @@ function resolveConfigPath(path: string): string {
 }
 
 function resolveCliStorageRoot(storageDir: string): string {
+  if (ZCODE_PRODUCT_FLAVOR === "redbox") return SKILL_CLI_SETTINGS_DIR;
   const storageRoot = resolveConfigPath(storageDir);
   return basename(storageRoot) === "cli" ? storageRoot : join(storageRoot, "cli");
 }

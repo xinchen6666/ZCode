@@ -199,6 +199,7 @@ function createSharedDefines() {
   return {
     __ZCODE_PREINSTALL_TEST_BUILD__: JSON.stringify(resolvePreinstalledToolsTestBuild(process.env)),
     __ZCODE_VERSION__: JSON.stringify(buildMetadata.appVersion),
+    __ZCODE_PRODUCT_VERSION__: JSON.stringify(buildMetadata.productVersion),
     __ZCODE_MIN_COMPATIBLE_VERSION__: JSON.stringify(buildMetadata.minCompatibleVersion),
     __ZCODE_COMMIT__: JSON.stringify(buildMetadata.buildCommitId),
     __ZCODE_BUILD_TIME__: JSON.stringify(buildMetadata.buildTime),

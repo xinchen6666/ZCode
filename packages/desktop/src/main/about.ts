@@ -7,6 +7,8 @@ import {
   toZhOrEnLocale,
   type Locale,
   ZCODE_BUILD_TIME,
+  ZCODE_PRODUCT_FLAVOR,
+  ZCODE_PRODUCT_VERSION,
   ZCODE_COMMIT,
   ZCODE_ENV,
   ZCODE_VERSION,
@@ -53,7 +55,8 @@ interface AboutSnapshotOptions {
   };
 }
 
-const ABOUT_APPLICATION_NAME = "ZCode Desktop App";
+const isRedbox = ZCODE_PRODUCT_FLAVOR === "redbox";
+const ABOUT_APPLICATION_NAME = isRedbox ? "ZCode Redbox" : "ZCode Desktop App";
 // 自定义 About 内容本体是 256x280；原生窗口如果同尺寸会让内容贴满透明窗口边界。
 // 这里给 BrowserWindow 额外留出背景呼吸空间，避免正式 About 看起来比 demo 更局促。
 const ABOUT_WINDOW_WIDTH = 256;
@@ -152,8 +155,13 @@ export function createAboutSnapshot(options: AboutSnapshotOptions = {}): AboutSn
   };
 
   return {
-    appVersion: normalizeValue(options.appVersion ?? buildMetadata?.appVersion ?? ZCODE_VERSION),
-    buildCommitId: normalizeValue(buildMetadata?.buildCommitId ?? ZCODE_COMMIT),
+    // 私人发行版本不应由官方基线或调试宿主的 Electron 版本覆盖。
+    appVersion: isRedbox
+      ? ZCODE_PRODUCT_VERSION
+      : normalizeValue(options.appVersion ?? buildMetadata?.appVersion ?? ZCODE_VERSION),
+    buildCommitId: isRedbox
+      ? ZCODE_COMMIT
+      : normalizeValue(buildMetadata?.buildCommitId ?? ZCODE_COMMIT),
     buildTime: normalizeValue(buildMetadata?.buildTime ?? ZCODE_BUILD_TIME),
     environment: normalizeValue(options.environment ?? ZCODE_ENV),
     electronVersion: normalizeValue(runtimeVersions.electron),
@@ -172,6 +180,9 @@ export function createAboutSnapshot(options: AboutSnapshotOptions = {}): AboutSn
 
 export function formatAboutDetail(snapshot: AboutSnapshot): string {
   return [
+    ...(isRedbox
+      ? [`Product: ${ABOUT_APPLICATION_NAME} (unofficial)`, `Upstream: ZCode ${ZCODE_VERSION}`]
+      : []),
     `Version: ${snapshot.appVersion}`,
     `Commit: ${snapshot.buildCommitId}`,
     `Build Time: ${snapshot.buildTime}`,
@@ -188,7 +199,7 @@ export function formatAboutDetail(snapshot: AboutSnapshot): string {
     `OS Release: ${snapshot.osRelease}`,
     `OS Version: ${snapshot.osVersion}`,
     `OS Arch: ${snapshot.osArch}`,
-    `Hostname: ${snapshot.hostname}`,
+    ...(isRedbox ? [] : [`Hostname: ${snapshot.hostname}`]),
   ].join("\n");
 }
 
@@ -259,7 +270,7 @@ export async function showAboutDialog(
     maximizable: false,
     fullscreenable: false,
     show: false,
-    title: aboutMessages.aboutTitle,
+    title: isRedbox ? `${aboutMessages.aboutTitle} Redbox` : aboutMessages.aboutTitle,
     icon: existsSync(iconPath) ? iconPath : undefined,
     webPreferences: {
       contextIsolation: true,
@@ -278,6 +289,13 @@ export async function showAboutDialog(
         appVersion: snapshot.appVersion,
         copyright: formatAboutCopyright(undefined, locale),
         optimizationLine: formatAboutOptimizationLine(snapshot, locale),
+        ...(isRedbox
+          ? {
+              distribution:
+                toZhOrEnLocale(locale) === "zh-CN" ? "非官方个人版" : "Unofficial personal build",
+              baseline: `${toZhOrEnLocale(locale) === "zh-CN" ? "基于" : "Based on"} ZCode ${ZCODE_VERSION} · ${snapshot.buildCommitId.slice(0, 8)}`,
+            }
+          : {}),
         versionLabel: aboutMessages.versionLabel,
         okButtonLabel: aboutMessages.okButtonLabel,
       }),

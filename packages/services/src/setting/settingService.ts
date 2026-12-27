@@ -1,6 +1,5 @@
 import { readFile, mkdir, rename } from "node:fs/promises";
-import { dirname, join } from "node:path";
-import { homedir } from "node:os";
+import { dirname } from "node:path";
 import type {
   AppSettings,
   ProviderFamilyDomain,
@@ -18,6 +17,7 @@ import {
   toPersistedSettingsLocaleFields,
   USER_INSTRUCTIONS_MAX_BYTES,
   USER_INSTRUCTIONS_TOO_LARGE_ERROR_CODE,
+  ZCODE_PRODUCT_FLAVOR,
 } from "@zcode/shared";
 import { atomicWritePrivateTextFile } from "@zcode/shared/node";
 import type { ISettingService, WorkspaceSettingsProjection } from "./setting.js";
@@ -27,6 +27,7 @@ import {
   copyDataDirectory,
   getAgentUserInstructionsFilePath,
   getDataBaseDir,
+  getProductBootstrapSettingsFile,
   validateDataBaseDirTarget,
   verifyDataDirectoryMigrationOnStartup,
 } from "#src/paths.js";
@@ -60,18 +61,9 @@ const debugLog = (...args: unknown[]) => {
   console.debug(formatLogPrefix("settingService", process.pid), ...args);
 };
 
-function resolveUserHomeDir() {
-  // 独立桌面 Dev 实例已设置自己的 home，设置服务却仍写真实 HOME，
-  // 导致启动迁移和外观操作污染其他实例。与 Electron 的显式 home 覆盖保持一致。
-  const envHome =
-    process.env.ZCODE_DESKTOP_HOME_DIR?.trim() ||
-    process.env.HOME?.trim() ||
-    process.env.USERPROFILE?.trim();
-  return envHome && envHome.length > 0 ? envHome : homedir();
-}
-
 function bootstrapSettingsFile(): string {
-  return join(resolveUserHomeDir(), ".zcode", "v2", "setting.json");
+  // 设置服务是唯一引导指针写者；桌面早期读取必须和这里使用同一个产品根。
+  return getProductBootstrapSettingsFile();
 }
 
 export function verifyConfiguredDataDirectoryMigrationOnStartup(
@@ -175,6 +167,11 @@ async function readSettingsWithMetaAt(settingsFile: string): Promise<ReadSetting
         };
       }
     }
+    // 个人版没有历史自定义根：忽略伪造指针，但仍保留语言等其他合法偏好。
+    if (ZCODE_PRODUCT_FLAVOR === "redbox" && rawValue && typeof rawValue === "object") {
+      Reflect.deleteProperty(rawValue, "dataBaseDir");
+      Reflect.deleteProperty(rawValue, "dataDirectorySelectionId");
+    }
     const result = appSettingsSchema.safeParse(migrateLegacyAccountConnectionSettings(rawValue));
     if (!result.success) {
       log(
@@ -243,6 +240,10 @@ async function writeSettingsAt(
         ? raw.dataDirectorySelectionId
         : undefined,
   };
+  if (ZCODE_PRODUCT_FLAVOR === "redbox") {
+    delete persisted.dataBaseDir;
+    persisted.dataDirectorySelectionId = undefined;
+  }
   // 旧 Team 尚待 OAuth 补组织时，schema 的默认 {} 不是用户的新选择。
   // 普通偏好保存必须保留新字段缺席；只有迁移提交或用户显式选连接才结束旧导入。
   if (!commitAccountSelection && readIncompleteLegacyTeamConnections(raw).length > 0) {
@@ -361,6 +362,8 @@ export function createSettingServiceWithMigrations(dependencies: SettingServiceD
     newDir: string | undefined,
     confirmCorruptTarget?: () => Promise<boolean>,
   ): Promise<void> => {
+    // 在建锁、复制、共享凭据密钥前拒绝，不能在迁移结束后才靠 setter 防护。
+    if (ZCODE_PRODUCT_FLAVOR === "redbox") throw new Error("redbox_custom_data_base_dir_rejected");
     const currentBaseDir = getDataBaseDir();
     const dataBaseDir = newDir?.trim() || undefined;
     const targetBaseDir = dataBaseDir ?? dirname(dirname(getSettingsDir()));
@@ -459,6 +462,9 @@ export function createSettingServiceWithMigrations(dependencies: SettingServiceD
     },
 
     async update(patch: Partial<AppSettings>, expectedAccountSettings): Promise<void> {
+      if (ZCODE_PRODUCT_FLAVOR === "redbox" && Object.hasOwn(patch, "dataBaseDir")) {
+        throw new Error("redbox_custom_data_base_dir_rejected");
+      }
       if (dependencies.desktopDataDirectoryManaged && Object.hasOwn(patch, "dataBaseDir")) {
         throw new Error("Use the Desktop data directory migration command");
       }

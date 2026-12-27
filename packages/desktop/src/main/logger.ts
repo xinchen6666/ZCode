@@ -1,13 +1,15 @@
 import { mkdirSync, appendFileSync } from "node:fs";
 import { mkdir, appendFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { createLocalTtftLogQueue, formatTimestamp } from "@zcode/shared";
+import { createLocalTtftLogQueue, formatTimestamp, ZCODE_PRODUCT_FLAVOR } from "@zcode/shared";
 import { cleanupExpiredLogFiles, LOG_RETENTION_DAYS } from "./logRetention.js";
 import { getAppConfigDir, maybeThrowInjectedFsFault } from "@zcode/services/node";
 
 function getLogDir() {
   const e2eLogDir =
-    process.env.ZCODE_ENV === "test" ? process.env.ZCODE_E2E_RUNTIME_LOG_DIR?.trim() : undefined;
+    ZCODE_PRODUCT_FLAVOR !== "redbox" && process.env.ZCODE_ENV === "test"
+      ? process.env.ZCODE_E2E_RUNTIME_LOG_DIR?.trim()
+      : undefined;
   if (e2eLogDir) {
     return e2eLogDir;
   }

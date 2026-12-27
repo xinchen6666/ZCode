@@ -13,6 +13,7 @@ import {
   setUserCommandEnabledOverrides,
 } from "#src/commands/commandsService.js";
 import { pathExists, writeFileAtomically } from "#src/fs/atomicFileUtils.js";
+import { getUserZCodeRootDir } from "#src/paths.js";
 import { checkRemoteSyncDirectoriesWriteAccess } from "#src/remote-sync/remoteSyncWriteAccess.js";
 import { resolveUserHomeDir } from "#src/subagents/subagentStorage.js";
 import type { IDataSyncCategoryService } from "./contract.js";
@@ -35,7 +36,9 @@ interface ResolvedUserCommand {
 }
 
 function commandsRoot(source: CommandRootSource): string {
-  return join(resolveUserHomeDir(), source === "zcode" ? ".zcode" : ".agents", "commands");
+  return source === "zcode"
+    ? join(getUserZCodeRootDir(), "commands")
+    : join(resolveUserHomeDir(), ".agents", "commands");
 }
 
 function hashContent(content: Uint8Array): string {
@@ -229,7 +232,7 @@ export function createCommandDataSyncMethods(): IDataSyncCategoryService<Command
     async checkSyncWriteAccess() {
       return await checkRemoteSyncDirectoriesWriteAccess([
         commandsRoot("zcode"),
-        join(resolveUserHomeDir(), ".zcode", "cli"),
+        join(getUserZCodeRootDir(), "cli"),
       ]);
     },
 

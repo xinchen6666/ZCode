@@ -12,7 +12,7 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { Emitter } from "@zcode/rpc";
 import { GEN_UI_OUTPUT_DIRECTORY, GEN_UI_OUTPUT_ROOT_ENV } from "@zcode/shared/node";
-import { getAppConfigDir, getZCodeDataRootDir } from "#src/paths.js";
+import { applyProductStorageEnv, getAppConfigDir, getZCodeDataRootDir } from "#src/paths.js";
 import {
   parseZCodeProcessDiagnostic,
   ZCODE_AGENT_LIFECYCLE_LOG_MARKER,
@@ -1247,6 +1247,7 @@ export class ZCodeAgentProcessManager {
       ...buildAgentWorkspaceIdentityEnv(params.workspaceIdentity),
       ...buildE2EAgentCoverageEnv(),
     };
+    applyProductStorageEnv(childEnv, true);
     const windowsRuntime =
       process.platform === "win32"
         ? await spawnWindowsRuntimeHost({

@@ -28,6 +28,7 @@ import {
   type TaskRealtimeHostDeliveryKind,
   type WorkspacePurpose,
   CREDENTIAL_KEY_SHARE_UNAVAILABLE_ERROR_CODE,
+  ZCODE_PRODUCT_FLAVOR,
   formatZCodeHostProcessName,
   HostMessageTypes,
   hostResponseMessageSchema,
@@ -368,11 +369,15 @@ export function spawnHostProcess(
       // 修复原因（ZCT-2120723935487688704）：切换数据存储路径只复制凭据文件，新根缺少系统条目，
       // 重启后掉登录且无法重新登录。Host 只提供数据根；凭据路径由 Main 按 copyDataDirectory 的
       // 目标布局推导，密钥不离开 Main，也不开放对目标目录的加解密。
-      const share = isAbsolute(targetBaseDir)
-        ? credentialCipher.shareKeyWithCopiedCredentials(
-            join(targetBaseDir, ".zcode", "v2", "credentials.json"),
-          )
-        : Promise.reject(new Error("Data root must be absolute"));
+      // 个人版没有迁移能力，即使收到旧 Host 请求也不能把当前密钥登记给别的根。
+      const share =
+        ZCODE_PRODUCT_FLAVOR !== "redbox" && isAbsolute(targetBaseDir)
+          ? credentialCipher.shareKeyWithCopiedCredentials(
+              join(targetBaseDir, ".zcode", "v2", "credentials.json"),
+            )
+          : Promise.reject(
+              new Error("Credential key sharing requires an allowed absolute data root"),
+            );
       void share
         .then(
           () => ({ ok: true }),

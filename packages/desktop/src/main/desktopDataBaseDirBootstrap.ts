@@ -1,11 +1,16 @@
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
-import { setDataBaseDir } from "@zcode/services/node";
+import {
+  applyProductStorageEnv,
+  getDataBaseDir,
+  getProductBootstrapSettingsFile,
+  setDataBaseDir,
+} from "@zcode/services/node";
+import { ZCODE_PRODUCT_FLAVOR } from "@zcode/shared";
 import { ZCODE_CREDENTIALS_FILE_ENV } from "@zcode/shared/credential-security";
 
 export function resolveBootstrapSettingsFile(homePath: string = homedir()): string {
-  return join(homePath, ".zcode", "v2", "setting.json");
+  return getProductBootstrapSettingsFile(homePath);
 }
 
 export function extractBootstrapDataBaseDir(rawValue: unknown): string | null {
@@ -43,6 +48,11 @@ export function applyEarlyDataBaseDirBootstrap(): string | null {
   // 与 Agent 会整体改用外部指定的凭据库（例如 Server 自有库）。Desktop 不是该变量的合法来源，
   // 在任何凭据读写方创建、Host fork 之前删除一次，Main、Host 与 Agent 都只用 Desktop 数据根。
   delete process.env[ZCODE_CREDENTIALS_FILE_ENV];
+  if (ZCODE_PRODUCT_FLAVOR === "redbox") {
+    // 固定根不读取旧 dataBaseDir；损坏/伪造指针不得令启动失败或访问外部目录。
+    applyProductStorageEnv(process.env);
+    return getDataBaseDir();
+  }
   const dataBaseDir = readBootstrapDataBaseDirFromDisk();
   if (dataBaseDir) {
     // 启动早期就把 dataBaseDir 注入进来，避免 logger / crashReporter 先按默认 HOME 建目录，

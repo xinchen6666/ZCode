@@ -5,6 +5,7 @@ import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import {
   ZCODE_COMMAND_AGENT_SOURCE,
+  ZCODE_PRODUCT_FLAVOR,
   ZCODE_COMMAND_AGENT_SOURCES,
   type CommandAgentSource,
   type CommandCreateParams,
@@ -24,6 +25,7 @@ import type { ICommandsService } from "./commands.js";
 import { CommandFileParser, type CommandFileFormat } from "./commandFileParser.js";
 import { readInstalledPluginRoots } from "#src/plugins/installedPluginRoots.js";
 import { updateJsonObjectFile } from "#src/fs/atomicFileUtils.js";
+import { getUserZCodeRootDir } from "#src/paths.js";
 
 function resolveUserHomeDir() {
   const envHome = process.env.HOME?.trim() || process.env.USERPROFILE?.trim();
@@ -83,11 +85,11 @@ function getCommandSourceDescriptor(
 
 function getUserCommandsRoot(agentSource?: CommandAgentSource): string {
   const descriptor = getCommandSourceDescriptor(agentSource);
-  return join(resolveUserHomeDir(), ...descriptor.userDirectorySegments);
+  return getUserCommandsRootForDescriptor(descriptor);
 }
 
 function getUserCliConfigPath(): string {
-  return join(resolveUserHomeDir(), ".zcode", "cli", "config.json");
+  return join(getUserZCodeRootDir(), "cli", "config.json");
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -245,6 +247,7 @@ function resolveConfigPath(path: string): string {
 }
 
 function resolveCliStorageRoot(storageDir: string): string {
+  if (ZCODE_PRODUCT_FLAVOR === "redbox") return join(getUserZCodeRootDir(), "cli");
   const storageRoot = resolveConfigPath(storageDir);
   return basename(storageRoot) === "cli" ? storageRoot : join(storageRoot, "cli");
 }
@@ -437,7 +440,9 @@ async function resolvePluginCommandRootDescriptors(): Promise<PluginCommandRootD
 }
 
 function getUserCommandsRootForDescriptor(descriptor: CommandAgentSourceDescriptor): string {
-  return join(resolveUserHomeDir(), ...descriptor.userDirectorySegments);
+  return descriptor.directorySource === "zcode"
+    ? join(getUserZCodeRootDir(), ...descriptor.userDirectorySegments.slice(1))
+    : join(resolveUserHomeDir(), ...descriptor.userDirectorySegments);
 }
 
 function getCommandsRootForStorage(params: {

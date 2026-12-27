@@ -1,6 +1,31 @@
 !include nsDialogs.nsh
 !include FileFunc.nsh
 
+; 旧个人版也叫 ZCode Redbox。NSIS 默认用产品名作为安装目录，并可能按同名进程结束其他安装。
+; 这里仅隔离个人包；PRODUCT_FILENAME 保留原值，主程序仍是 ZCode Redbox.exe。
+!ifdef APP_ID
+  !if "${APP_ID}" == "io.github.zcodefork1512711852.redbox"
+    !define ZCODE_REDBOX_INSTALLER
+    !define /redef APP_FILENAME "ZCode Redbox 1512711852"
+    !ifdef APP_PRODUCT_FILENAME
+      !undef APP_PRODUCT_FILENAME
+    !endif
+    !define /redef APP_PACKAGE_NAME "zcode-redbox-1512711852"
+    !define ZCODE_INSTALLER_DEFAULT_LOG_PATH "$TEMP\ZCode-Redbox-1512711852-installer.log"
+    !define ZCODE_INSTALLER_ELEVATED_LOG_PATH "$WINDIR\Logs\ZCode-Redbox-1512711852-installer.log"
+    !define ZCODE_UNINSTALLER_LOG_PATH "$TEMP\ZCode-Redbox-1512711852-uninstaller.log"
+    !macro customCheckAppRunning
+      ; 不用名称匹配后自动终止。检测异常或同名程序在运行时停止，交给用户手动关闭。
+      nsExec::Exec /TIMEOUT=15000 `"$PowerShellPath" -NoProfile -NonInteractive -Command "if ([System.Diagnostics.Process]::GetProcessesByName('ZCode Redbox').Length -gt 0) { exit 1 } else { exit 0 }"`
+      Pop $R0
+      StrCmp $R0 "0" redboxCheckReady
+        SetErrorLevel 1
+        Abort "Close ZCode Redbox and retry. Setup could not confirm that it is closed."
+      redboxCheckReady:
+    !macroend
+  !endif
+!endif
+
 !ifndef ZCODE_INSTALLER_DEFAULT_LOG_PATH
   !define ZCODE_INSTALLER_DEFAULT_LOG_PATH "$TEMP\ZCode-installer.log"
 !endif
@@ -538,6 +563,17 @@
   ; 这些宏由打包时的 electron-builder installSection.nsh 补丁按安装顺序调用。
   ; 只有阶段 marker 写入详情和日志，解压文件明细由 NSIS 的 File 命令在 listonly 模式输出。
   !macro customInstallSectionStarted
+    !ifdef ZCODE_REDBOX_INSTALLER
+      ; 候选阶段不覆盖已有程序；在进程检查、旧版清理及文件解压之前检查最终路径，含静默 /D。
+      IfFileExists "$INSTDIR\resources\app.asar" redboxInstallConflict
+      IfFileExists "$INSTDIR\${ZCODE_INSTALL_MANIFEST_NAME}" redboxInstallConflict
+      IfFileExists "$INSTDIR\*.exe" redboxInstallConflict
+      IfFileExists "$INSTDIR\.zcode" redboxInstallConflict redboxInstallFresh
+      redboxInstallConflict:
+        SetErrorLevel 1
+        Abort "Choose a new folder for the ZCode Redbox candidate. Existing installations cannot be replaced."
+      redboxInstallFresh:
+    !endif
     !insertmacro ZCodeReportInstallerStage "install-started"
   !macroend
 

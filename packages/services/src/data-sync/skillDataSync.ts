@@ -9,6 +9,7 @@ import type {
 } from "@zcode/shared";
 import { pathExists, updateJsonObjectFile } from "#src/fs/atomicFileUtils.js";
 import { createServiceLogger } from "#src/logger/serviceLogger.js";
+import { getUserZCodeRootDir } from "#src/paths.js";
 import { checkRemoteSyncDirectoriesWriteAccess } from "#src/remote-sync/remoteSyncWriteAccess.js";
 import {
   createSkillSyncArchive,
@@ -52,7 +53,7 @@ interface ResolvedUserSkill {
 }
 
 function getCliConfigPath(): string {
-  return join(resolveUserHomeDir(), ".zcode", "cli", "config.json");
+  return join(getUserZCodeRootDir(), "cli", "config.json");
 }
 
 function normalizeSkillConfigPath(path: string): string {

@@ -1,3 +1,4 @@
+// Accidental workflow drift checks, not a trust boundary against self-modifying code.
 import assert from "node:assert/strict";
 import { access, readFile } from "node:fs/promises";
 import test from "node:test";
@@ -6,89 +7,195 @@ import { parse } from "yaml";
 const root = new URL("../../", import.meta.url);
 const yaml = await readFile(new URL(".github/workflows/windows-x64.yml", root), "utf8");
 const config = parse(yaml);
-const { verify } = config.jobs;
-const { steps } = verify;
-
-// Scope: detect configuration drift in the checked-in verify workflow, not a trust
-// boundary against a PR that edits its own checks. Never grant write or secrets.
-test("only the M1 branch, a manual run or an internal PR to main may verify this Fork", () => {
-  assert.deepEqual(Object.keys(config.on).sort(), ["pull_request", "push", "workflow_dispatch"]);
-  assert.deepEqual(config.on.push, { branches: ["feature/model-discovery"] });
-  assert.deepEqual(config.on.pull_request, { branches: ["main"] });
-  const inputs = config.on.workflow_dispatch.inputs;
-  assert.deepEqual(Object.keys(inputs), ["electron_e2e"]);
-  assert.equal(inputs.electron_e2e.default, false);
-  assert.equal(inputs.electron_e2e.type, "boolean");
-  assert.deepEqual(Object.keys(config.jobs), ["verify"]);
-  assert.equal(
-    verify.if.trim().replace(/\s+/g, " "),
-    "github.repository_id == '1512711852' && github.repository_owner_id == '316807651' && " +
-      "(github.event_name == 'workflow_dispatch' || " +
-      "(github.event_name == 'push' && github.ref == 'refs/heads/feature/model-discovery' && !github.event.deleted) || " +
-      "(github.event_name == 'pull_request' && github.event.pull_request.head.repo.id == 1512711852))",
-  );
-});
-
-test("read-only job, reviewed actions, no signing, publishing or artifact upload", () => {
-  assert.deepEqual(config.permissions, { contents: "read" });
-  for (const prop of ["permissions", "environment", "uses", "secrets"])
-    assert.equal(verify[prop], undefined);
-  assert.doesNotMatch(
-    yaml,
-    /\bsecrets\b|contents:\s*write|continue-on-error|gh release|upload-artifact|pull_request_target|git push|--publish/i,
-  );
-  assert.equal(verify.env.ZCODE_AUTO_UPDATE, "0");
-  assert.equal(verify.env.ZCODE_ENABLE_WINDOWS_SIGN, "0");
-  assert.equal(verify.env.CSC_IDENTITY_AUTO_DISCOVERY, "false");
-  const actions = steps.filter((step) => step.uses);
-  assert.deepEqual(
-    actions.map((step) => step.uses),
-    [
-      "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
-      "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
-    ],
-  );
-  assert.equal(actions[0].with["persist-credentials"], false);
-  assert.equal(actions[0].with["fetch-depth"], 0);
-  assert.equal(actions[1].with["node-version"], "24.14.0");
-  assert.equal(actions[1].with["package-manager-cache"], false);
-});
-
-test("pinned baseline, Windows toolchain and mandatory gates precede isolated opt-in replay", async () => {
-  assert.equal(verify["runs-on"], "windows-2022");
-  assert.equal(verify.env.ARCHITECTURE_BASE, "82a618d43999f50b22115cfba5d602ec2c6b9e8b");
-  const commands = steps
+const { verify, candidate } = config.jobs;
+const fork = "github.repository_id == '1512711852' && github.repository_owner_id == '316807651'";
+const manual = "github.event_name == 'workflow_dispatch' && inputs.candidate_build";
+const commands = (job) =>
+  job.steps
     .filter((step) => step.run && !step.if)
     .map((step) => step.run)
     .join("\n");
-  assert.match(
-    commands,
-    /core.longpaths true.+core.autocrlf false.+merge-base --is-ancestor.+pnpm@10\.33\.2.+--frozen-lockfile/s,
-  );
-  assert.match(
-    commands,
-    /PSModulePath.+powershell\.exe.+Expand-Archive.+prepare:desktop-runtime.+build:no-runtime-assets/s,
-  );
-  for (const check of ["pnpm run typecheck", "pnpm run lint", "architecture:check --changed"])
-    assert.ok(commands.includes(check), check);
-  for (const path of [
-    "scripts/redbox/check-workflow.test.mjs",
-    "scripts/redbox/discovery-smoke.ts",
-    "scripts/redbox/discovery-restart.ts",
-    "packages/ui/test/browser/deepseek-discovery.test.mjs",
-  ]) {
-    assert.ok(commands.includes(path), path);
-    await access(new URL(path, root));
+const normalize = (text) => text.trim().replace(/\s+/g, " ");
+
+test("I04: only M1 and M2 branch pushes verify; candidates stay manual and PRs stay same-repo", () => {
+  assert.deepEqual(Object.keys(config.on).sort(), ["pull_request", "push", "workflow_dispatch"]);
+  assert.deepEqual(config.on.push, {
+    branches: ["feature/model-discovery", "feature/redbox-identity"],
+  });
+  assert.deepEqual(config.on.pull_request, { branches: ["main"] });
+  const inputs = config.on.workflow_dispatch.inputs;
+  assert.deepEqual(Object.keys(inputs).sort(), [
+    "candidate_build",
+    "electron_e2e",
+    "source_commit",
+  ]);
+  for (const field of [inputs.electron_e2e, inputs.candidate_build]) {
+    assert.equal(field.default, false);
+    assert.equal(field.type, "boolean");
   }
-  const replay = steps.find((step) => step.run?.includes("test:e2e:serial"));
-  const required =
-    "github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.electron_e2e)";
-  assert.equal(replay.if, required);
-  assert.equal(steps.at(-1).env.ELECTRON_CHECK, "${{ " + required + " }}");
-  assert.equal(replay.env.E2E_PROVIDER_HTTP_MODE, "replay");
-  assert.match(
-    replay.run,
-    /--spec \.\/test\/e2e\/settings\/providers\/deepseek-model-discovery\.test\.ts$/,
+  assert.equal(inputs.source_commit.type, "string");
+  assert.equal(inputs.source_commit.default, "");
+  assert.deepEqual(Object.keys(config.jobs), ["verify", "candidate"]);
+  assert.equal(
+    normalize(verify.if),
+    `${fork} && (github.event_name == 'workflow_dispatch' || ` +
+      "(github.event_name == 'push' && !github.event.deleted && " +
+      "(github.ref == 'refs/heads/feature/model-discovery' || github.ref == 'refs/heads/feature/redbox-identity')) || " +
+      "(github.event_name == 'pull_request' && github.event.pull_request.head.repo.id == 1512711852))",
   );
+  const source = verify.steps.find((step) => step.id === "source");
+  assert.match(
+    source.run,
+    /if \(\$env:CANDIDATE -eq 'true' -or \$env:GITHUB_REF -ceq 'refs\/heads\/feature\/redbox-identity'\) \{\s+git merge-base --is-ancestor 97455ccb1234e796d48da0ebf0d5681ba6842245 HEAD\s+if \(\$LASTEXITCODE\) \{ throw/,
+  );
+  assert.doesNotMatch(
+    JSON.stringify(verify.steps),
+    /upload-artifact|run bundle|electron-builder|ZCODE_REDBOX_IDENTITY/,
+  );
+});
+
+test("I04: read-only, pinned toolchain in both clean jobs; no credentials or external publication", () => {
+  assert.deepEqual(config.permissions, { contents: "read" });
+  assert.doesNotMatch(
+    yaml,
+    /\bsecrets\b|\bwrite\b|continue-on-error|gh release|pull_request_target|git push|--publish|CSC_LINK|SIGNING_KEY/i,
+  );
+  assert.equal(config.env.ZCODE_ENV, "production");
+  assert.equal(config.env.ZCODE_AUTO_UPDATE, "0");
+  assert.equal(config.env.ZCODE_ENABLE_WINDOWS_SIGN, "0");
+  assert.equal(config.env.CSC_IDENTITY_AUTO_DISCOVERY, "false");
+  assert.equal(config.env.ARCHITECTURE_BASE, "82a618d43999f50b22115cfba5d602ec2c6b9e8b");
+  assert.equal(config.env.ZCODE_REDBOX_IDENTITY, undefined);
+  assert.equal(verify.env?.ZCODE_REDBOX_IDENTITY, undefined);
+  for (const job of [verify, candidate]) {
+    for (const prop of ["permissions", "environment", "uses", "secrets"])
+      assert.equal(job[prop], undefined);
+    assert.equal(job["runs-on"], "windows-2022");
+    const actions = job.steps.filter((step) => step.uses);
+    assert.deepEqual(
+      actions.map((step) => step.uses),
+      [
+        "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+        "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
+        ...(job === candidate
+          ? ["actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"]
+          : []),
+      ],
+    );
+    assert.deepEqual(actions[0].with, {
+      "persist-credentials": false,
+      "fetch-depth": 0,
+      ref: "${{ github.sha }}",
+    });
+    assert.deepEqual(actions[1].with, {
+      "node-version": "24.14.0",
+      "package-manager-cache": false,
+    });
+    assert.match(
+      commands(job),
+      /core.longpaths true.+core.autocrlf false.+git rev-parse HEAD.+merge-base --is-ancestor.+pnpm@10\.33\.2.+--frozen-lockfile/s,
+    );
+    assert.match(
+      commands(job),
+      /PSModulePath.+powershell\.exe.+Expand-Archive.+prepare:desktop-runtime.+build:no-runtime-assets/s,
+    );
+  }
+});
+
+test("I04: every unskipped M1+M2 gate and the actual replay must pass before handing off the SHA", async () => {
+  const { steps } = verify;
+  const replay = steps.find((step) => step.id === "replay");
+  const required =
+    "github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && (inputs.electron_e2e || inputs.candidate_build))";
+  assert.equal(replay.if, required);
+  assert.equal(replay.env.E2E_PROVIDER_HTTP_MODE, "replay");
+  assert.equal(
+    replay.env.ZCODE_E2E_SPEC,
+    "./test/e2e/settings/providers/deepseek-model-discovery.test.ts",
+  );
+  assert.ok(replay.run.includes(`test:e2e:serial --spec ${replay.env.ZCODE_E2E_SPEC}`));
   await access(new URL(replay.env.ZCODE_E2E_SPEC, new URL("packages/desktop/", root)));
+  const gate = steps.find((step) => step.id === "verified");
+  assert.equal(gate.if, manual);
+  assert.equal(verify.outputs.verified_sha, "${{ steps.verified.outputs.sha }}");
+  assert.ok(steps.indexOf(replay) < steps.indexOf(gate));
+  const checks = [
+    "check-workflow.test.mjs",
+    "candidate-artifacts.test.mjs",
+    "identity.test.mjs",
+    "storage-isolation.test.mjs",
+    "identity-smoke.mjs",
+    "architecture:check --changed",
+    "run build",
+    "pnpm --dir apps/zcode-cli typecheck",
+    "pnpm --dir apps/zcode-cli lint",
+    "pnpm --filter @zcode/bootstrap exec vitest run tests/storage-worker-isolation.test.ts",
+    "storage-restart.ts",
+    "build:no-runtime-assets",
+    "pnpm run typecheck",
+    "pnpm run lint",
+    "discovery-smoke.ts",
+    "discovery-restart.ts",
+    "deepseek-discovery.test.mjs",
+  ];
+  for (const check of checks) {
+    const step = steps.find((s) => !s.if && s.run?.includes(check));
+    assert.ok(step?.id && steps.indexOf(step) < steps.indexOf(replay), check);
+    assert.ok(gate.env.OUTCOMES.includes(`steps.${step.id}.outcome`), check);
+  }
+  for (const match of commands(verify).matchAll(
+    /(?:scripts\/redbox|packages\/ui\/test\/browser)\/[\w.-]+\.(?:mjs|ts)\b/g,
+  )) {
+    await access(new URL(match[0], root));
+  }
+  await access(
+    new URL("apps/zcode-cli/packages/bootstrap/tests/storage-worker-isolation.test.ts", root),
+  );
+  const cli = steps.find((step) => step.id === "cli");
+  assert.ok(steps.indexOf(cli) > steps.findIndex((step) => step.id === "dependencies"));
+  assert.equal(cli.run.match(/if \(\$LASTEXITCODE\) \{ exit \$LASTEXITCODE \}/g)?.length, 3);
+  const browser = steps.find((step) => step.id === "browser");
+  assert.match(
+    browser.run,
+    /deepseek-discovery\.test\.mjs\s+if \(\$LASTEXITCODE\) \{ exit \$LASTEXITCODE \}\s+node --test [^\n]*redbox-data-directory\.test\.mjs\s+if \(\$LASTEXITCODE\) \{ exit \$LASTEXITCODE \}/,
+  );
+  const outcomes = steps
+    .slice(0, steps.indexOf(gate))
+    .filter((s) => s.id)
+    .map((s) => `\${{ steps.${s.id}.outcome }}`);
+  assert.deepEqual(gate.env.OUTCOMES.split(/(?<=\}\}) /), outcomes);
+  assert.ok(gate.run.includes(`(success ){${outcomes.length - 1}}success`));
+  assert.match(
+    gate.run,
+    /success.+candidate-artifacts\.mjs replay.+LASTEXITCODE.+sha=\$env:GITHUB_SHA/s,
+  );
+});
+
+test("I05: manual same-SHA handoff, rebuild Redbox then audit and upload exactly the candidate set", () => {
+  assert.equal(candidate.needs, "verify");
+  assert.equal(
+    normalize(candidate.if),
+    `${fork} && ${manual} && ` +
+      "(github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/redbox-identity') && " +
+      "needs.verify.result == 'success' && needs.verify.outputs.verified_sha == github.sha && inputs.source_commit == github.sha",
+  );
+  assert.deepEqual(candidate.env, { ZCODE_REDBOX_IDENTITY: "1", ZCODE_PRODUCT_VERSION: "1.0.0" });
+  assert.equal(config.env.SOURCE_COMMIT, "${{ inputs.source_commit }}");
+  assert.equal(
+    candidate.steps.every((s) => !s.if),
+    true,
+  );
+  assert.match(
+    commands(candidate),
+    /candidate-artifacts\.mjs source.+--frozen-lockfile.+build:no-runtime-assets.+candidate-artifacts\.mjs metadata.+bundle -- --os win --arch x64 --skip-prepare --skip-build.+candidate-artifacts\.mjs assemble/s,
+  );
+  assert.match(commands(candidate), /Get-AuthenticodeSignature.+NotSigned.+ProductVersion/s);
+  const upload = candidate.steps.at(-1);
+  assert.match(upload.uses, /^actions\/upload-artifact@/);
+  assert.equal(upload.with["if-no-files-found"], "error");
+  assert.equal(upload.with["retention-days"], 7);
+  assert.equal(
+    upload.with.path.trim(),
+    "${{ steps.files.outputs.zip }}\n${{ steps.files.outputs.setup }}\n${{ steps.files.outputs.manifest }}\n${{ steps.files.outputs.sums }}",
+  );
 });

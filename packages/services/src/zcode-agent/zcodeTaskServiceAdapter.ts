@@ -1,4 +1,4 @@
-import { formatBotInputClientId, isAuxiliarySessionKind } from "@zcode/shared";
+import { formatBotInputClientId, isAuxiliarySessionKind, ZCODE_PRODUCT_FLAVOR } from "@zcode/shared";
 import { createBotTopicAdmission } from "#src/zcode-agent/botTopicAdmission.js";
 import {
   readBotGroupRuntimeSnapshot,
@@ -166,6 +166,7 @@ import {
 import {
   getLegacyDeletedTaskSessionSnapshotPath,
   getLegacyTaskSessionSnapshotPath,
+  getUserZCodeRootDir,
 } from "#src/paths.js";
 import { claudeNativeSessionImportRepo } from "#src/session/claude-native/claudeNativeSessionImportRepo.js";
 import { importClaudeNativeSessions } from "#src/session/claude-native/claudeNativeSessionImportService.js";
@@ -243,8 +244,8 @@ function formatZCodeAgentLogDate(now: Date): string {
 }
 
 function resolveZCodeAgentCurrentLogFilePath(now = new Date()): string {
-  const configuredLogDir = process.env.ZCODE_LOG_DIR?.trim();
-  const logDir = configuredLogDir || join(homedir(), ".zcode", "cli", "log");
+  const configuredLogDir = ZCODE_PRODUCT_FLAVOR === "redbox" ? undefined : process.env.ZCODE_LOG_DIR?.trim();
+  const logDir = configuredLogDir || join(getUserZCodeRootDir(homedir()), "cli", "log");
   return join(logDir, `zcode-${formatZCodeAgentLogDate(now)}.jsonl`);
 }
 

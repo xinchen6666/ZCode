@@ -3,13 +3,14 @@ import { copyFile, mkdir, open, readFile, realpath, unlink } from "node:fs/promi
 import { constants, type BigIntStats } from "node:fs";
 import { createHash, randomUUID } from "node:crypto";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep, win32 } from "node:path";
-import { homedir } from "node:os";
 import { z } from "zod";
 import { readAssignedCredentialsFile } from "@zcode/shared/credential-security";
+import { getAppConfigDir, getDataBaseDir, getZCodeDataRootDir } from "#src/project-storage/product-data-root.js";
 import {
   DATA_BASE_DIR_FORBIDDEN_WINDOWS_INSTALL_DIR_ERROR_CODE,
   ZCODE_AGENT_RUNTIME,
   ZCODE_FILE_LOCK_TIMEOUT_ERROR_CODE,
+  ZCODE_PRODUCT_FLAVOR,
   classifyDatabaseStartupError,
 } from "@zcode/shared";
 import {
@@ -53,10 +54,19 @@ import {
 
 export { CorruptDataDirectoryTarget };
 
-let _dataBaseDir: string | null = null;
 export const ZCODE_WINDOWS_APP_INSTALL_DIR_ENV = "ZCODE_WINDOWS_APP_INSTALL_DIR";
-const envDataBaseDir = process.env.ZCODE_DATA_BASE_DIR?.trim() || null;
-const defaultDataBaseDir = process.env.HOME?.trim() || homedir();
+export {
+  applyProductStorageEnv,
+  getAgentUserInstructionsFilePath,
+  getAppConfigDir,
+  getDataBaseDir,
+  getProductAgentSessionDbPath,
+  getProductBootstrapSettingsFile,
+  getUserZCodeRootDir,
+  getZCodeDataRootDir,
+  resolveAgentUserInstructionsHomeDir,
+  setDataBaseDir,
+} from "#src/project-storage/product-data-root.js";
 
 export interface DataBaseDirTargetValidationOptions {
   platform?: NodeJS.Platform | string;
@@ -72,33 +82,9 @@ export type DataBaseDirTargetValidationResult =
       forbiddenDir: string;
     };
 
-/** Set the base directory for app data (replaces homedir() prefix). */
-export function setDataBaseDir(dir: string | null): void {
-  _dataBaseDir = dir?.trim() || null;
-}
-
-/** Get the current base directory. Priority: setDataBaseDir() > env ZCODE_DATA_BASE_DIR > homedir(). */
-export function getDataBaseDir(): string {
-  if (_dataBaseDir) return _dataBaseDir;
-  if (envDataBaseDir) return envDataBaseDir;
-  // 服务实例会启动后台刷新任务；若每次调用都动态读取 HOME，
-  // 测试或宿主切换环境变量后，旧实例可能把数据写到新实例目录。
-  return defaultDataBaseDir;
-}
-
-/** {dataBaseDir}/.zcode */
-export function getZCodeDataRootDir(): string {
-  return join(getDataBaseDir(), ".zcode");
-}
-
 /** 非项目对话共享的真实工作目录；默认 ~/.zcode/workspace/default。 */
 export function getConversationWorkspaceDir(): string {
   return join(getZCodeDataRootDir(), "workspace", "default");
-}
-
-/** {dataBaseDir}/.zcode/v2 */
-export function getAppConfigDir(): string {
-  return join(getZCodeDataRootDir(), "v2");
 }
 
 /**
@@ -107,24 +93,12 @@ export function getAppConfigDir(): string {
  * 其 Agent 继承）；否则为 {appConfigDir}/credentials.json。调用时读取，不在模块加载时缓存。
  */
 export function getCredentialsFilePath(): string {
-  return readAssignedCredentialsFile(process.env) ?? join(getAppConfigDir(), "credentials.json");
-}
-
-/**
- * Agent 侧用户级默认指令（个性化）文件的 home 解析。
- * 必须与 CLI adapter（apps/zcode-cli/packages/adapters/src/context/index.ts 的
- * resolveUserHomeDir）保持完全一致：只认 HOME/USERPROFILE。不能改用
- * ZCODE_DATA_BASE_DIR（CLI 读该文件时忽略它）或 ZCODE_DESKTOP_HOME_DIR
- * （agent 子进程不认），否则 App 写的文件和 Agent 读的文件会分叉。
- */
-export function resolveAgentUserInstructionsHomeDir(env: NodeJS.ProcessEnv = process.env): string {
-  const envHome = env.HOME?.trim() || env.USERPROFILE?.trim();
-  return envHome && envHome.length > 0 ? envHome : homedir();
-}
-
-/** `{home}/.zcode/AGENTS.md`：用户自定义指令（个性化）的唯一事实源文件。 */
-export function getAgentUserInstructionsFilePath(env: NodeJS.ProcessEnv = process.env): string {
-  return join(resolveAgentUserInstructionsHomeDir(env), ".zcode", "AGENTS.md");
+  // Redbox 凭据必须和产品根绑定；忽略 shell / Source Server 注入的凭据文件，
+  // 避免主进程、Host 或 Agent 复用官方凭据库。
+  if (ZCODE_PRODUCT_FLAVOR !== "redbox") {
+    return readAssignedCredentialsFile(process.env) ?? join(getAppConfigDir(), "credentials.json");
+  }
+  return join(getAppConfigDir(), "credentials.json");
 }
 
 function readEnvValue(env: Record<string, string | undefined>, key: string): string | undefined {
@@ -606,6 +580,8 @@ export async function verifyDataDirectoryMigrationOnStartup(
   onCheck?: () => void,
   onCorruptSelected?: (path: string) => Promise<void>,
 ): Promise<void> {
+  // 个人版不迁移；伪造的指针或迁移回执不能触发外部路径解析和清理。
+  if (ZCODE_PRODUCT_FLAVOR === "redbox") return;
   try {
     const target = await appConfigPath(activeBaseDir);
     if (!(await inspect(join(target, MIGRATION_RECEIPT)))) return;
@@ -659,6 +635,7 @@ export async function copyDataDirectory(
   newBaseDir: string,
   options: DataDirectoryMigrationOptions,
 ): Promise<void> {
+  if (ZCODE_PRODUCT_FLAVOR === "redbox") throw new Error("redbox_custom_data_base_dir_rejected");
   const source = await appConfigPath(oldBaseDir);
   const target = await appConfigPath(newBaseDir);
   const bootstrap = resolve(options.bootstrapSettingsFile);

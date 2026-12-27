@@ -4,7 +4,7 @@
  */
 export const settingsSearchModule = {
   id: "settings-search",
-  requires: ["ui"],
+  requires: ["ui", "shared"],
   provides: ["settings-search"],
   publicEntrypoints: ["index.ts", "contract.ts"],
 } as const;

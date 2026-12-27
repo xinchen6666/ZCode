@@ -1,5 +1,5 @@
 /* eslint-disable max-lines -- desktop runtime/env 解析需要集中维护 main/host/remote assets 的启动边界，拆分会扩大远程连接回归面。 */
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve, win32 } from "node:path";
 import type { ConnectOptions } from "@zcode/server/remote";
@@ -26,8 +26,10 @@ import {
   type SourceServerArtifactPolicy,
   type ZCodeRuntimeEnv,
 } from "@zcode/shared";
+import { desktopProductIdentities } from "../../scripts/desktop-product-identity.mjs";
 import { resolvePlatformKeyForPackagedApp } from "../../scripts/target-platform.mjs";
 import {
+  applyProductStorageEnv,
   getAppConfigDir,
   getDataBaseDir,
   ZCODE_CUA_BUNDLED_HELPER_APP_PATH_ENV,
@@ -50,7 +52,11 @@ export const desktopRuntimeEnv: ZCodeRuntimeEnv = isLocalDevelopmentRuntime
 export const isPreviewPackagedRuntime =
   !isLocalDevelopmentRuntime && ZCODE_PRODUCT_FLAVOR === "preview";
 
+const isRedboxPackagedRuntime = !isLocalDevelopmentRuntime && ZCODE_PRODUCT_FLAVOR === "redbox";
+
 function readRuntimeEnvOverride(name: string): string | undefined {
+  // 打包后的个人版不接受外部测试参数覆盖锁、Cookie、应用名称或用户主目录。
+  if (isRedboxPackagedRuntime) return undefined;
   return process.env[name]?.trim() || undefined;
 }
 
@@ -64,7 +70,9 @@ function isTruthyRuntimeEnvOverride(name: string): boolean {
 // 这里允许测试显式隔离运行时身份，正常桌面/远控路径保持原来的默认值。
 export const runtimeApplicationName =
   readRuntimeEnvOverride("ZCODE_DESKTOP_APPLICATION_NAME") ??
-  (isLocalDevelopmentRuntime ? "ZCode Dev" : isPreviewPackagedRuntime ? "ZCode Preview" : "ZCode");
+  (isLocalDevelopmentRuntime
+    ? "ZCode Dev"
+    : desktopProductIdentities[ZCODE_PRODUCT_FLAVOR].productName);
 // Electron 的 app.getPath("home") 不一定跟随测试进程里的 HOME 覆盖。
 // e2e 默认工作区依赖 home 路径，因此提供显式覆盖，避免测试写到开发者真实 ~/ZCodeProject。
 export const runtimeHomePath = readRuntimeEnvOverride("ZCODE_DESKTOP_HOME_DIR");
@@ -76,10 +84,21 @@ export const runtimeUserDataPath =
   readRuntimeEnvOverride("ZCODE_DESKTOP_USER_DATA_DIR") ??
   (shouldUseElectronDefaultUserDataPath
     ? undefined
-    : join(getElectronAppPath("appData"), runtimeApplicationName));
+    : join(
+        getElectronAppPath("appData"),
+        isRedboxPackagedRuntime ? desktopProductIdentities.redbox.appId : runtimeApplicationName,
+      ));
 export const runtimeSessionDataPath =
   readRuntimeEnvOverride("ZCODE_DESKTOP_SESSION_DATA_DIR") ??
   (runtimeUserDataPath ? join(runtimeUserDataPath, "session") : undefined);
+// 旧版目录链接不能成为个人版单实例锁或 Chromium 缓存的入口。
+if (isRedboxPackagedRuntime) {
+  for (const path of [runtimeUserDataPath, runtimeSessionDataPath]) {
+    if (!path || lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()) {
+      throw new Error("Redbox requires its own Electron profile directory");
+    }
+  }
+}
 // Chromedriver 会注入临时 --user-data-dir，并在该目录等待 DevToolsActivePort。
 // e2e 如果再用 app.setPath 覆盖 userData/sessionData，端口文件会被写到另一个目录，
 // 导致 Electron 已启动但 WebDriver session 一直创建失败。测试态打开该开关后保留 Chromedriver 的目录。
@@ -318,7 +337,7 @@ function resolveHostProcessNodeEnv(): ZCodeRuntimeEnv {
 
 function resolveRemoteAssetCacheDir(localEnv: LocalRuntimeEnv = {}): string {
   const overrideCacheDir = resolveEnvValue("ZCODE_REMOTE_ASSET_CACHE_DIR", localEnv);
-  if (overrideCacheDir) {
+  if (overrideCacheDir && !isRedboxPackagedRuntime) {
     // 开发态需要复用正式版 remote cache 验证下载判断，但不能整体切换 Electron userData。
     // 因此只允许覆盖 remote assets cache 目录，避免污染登录态、窗口状态等其它开发数据。
     return resolve(overrideCacheDir);
@@ -544,6 +563,8 @@ export function buildHostProcessEnv(hostProcessLocalEnv: Record<string, string>)
     ...hostProcessLocalEnv,
     ...readDefinedProcessEnv(),
   };
+  // 应在工具环境过滤之前清除外部根、凭据库和 Windows 异体键。
+  applyProductStorageEnv(rawInheritedEnv);
   const packagedDesktop = isElectronAppPackaged();
   const bundledCuaHelperAppPath =
     process.platform !== "darwin"
@@ -620,6 +641,8 @@ export function buildHostProcessEnv(hostProcessLocalEnv: Record<string, string>)
     // 工作树或根据安装路径猜测；否则同一产品版本的不同修复包无法在 ARMS 中区分。
     [ZCODE_BUILD_COMMIT_ID_ENV]: ZCODE_COMMIT,
     ...(dataBaseDir !== homedir() ? { ZCODE_DATA_BASE_DIR: dataBaseDir } : {}),
+    // 工具和 CLI 存在分别消费 ZCODE_HOME 和 ZCODE_DATA_BASE_DIR 的路径，不能让它们指向不同的产品。
+    ...(ZCODE_PRODUCT_FLAVOR === "redbox" ? { ZCODE_HOME: join(dataBaseDir, ".zcode") } : {}),
     ...(windowsAppInstallDir ? { [ZCODE_WINDOWS_APP_INSTALL_DIR_ENV]: windowsAppInstallDir } : {}),
     ...(bundledCuaHelperAppPath
       ? { [ZCODE_CUA_BUNDLED_HELPER_APP_PATH_ENV]: bundledCuaHelperAppPath }

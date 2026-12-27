@@ -228,7 +228,9 @@ async function clearAllDataAndRelaunch(options: {
     title: "Clear All Data",
     message: "确定要清除所有数据吗？",
     detail:
-      "将删除 ~/.zcode/v2（配置、凭据、日志）和浏览器缓存（localStorage）。操作不可恢复，清除后应用将自动重启。",
+      ZCODE_PRODUCT_FLAVOR === "redbox"
+        ? "将删除 ZCode Redbox 个人版的配置、凭据、日志和浏览器缓存，不会清除官方版数据。操作不可恢复，清除后应用将自动重启。"
+        : "将删除 ~/.zcode/v2（配置、凭据、日志）和浏览器缓存（localStorage）。操作不可恢复，清除后应用将自动重启。",
   });
   if (response !== 1) {
     return;
@@ -240,9 +242,9 @@ async function clearAllDataAndRelaunch(options: {
   const { rm } = await import("node:fs/promises");
   try {
     await rm(options.credentialsDir, { recursive: true, force: true });
-    options.logger.info("[clear-all-data] deleted ~/.zcode/v2");
+    options.logger.info("[clear-all-data] deleted active app data");
   } catch (error) {
-    options.logger.error("[clear-all-data] failed to delete ~/.zcode/v2:", error);
+    options.logger.error("[clear-all-data] failed to delete active app data:", error);
   }
 
   for (const win of BrowserWindow.getAllWindows()) {
@@ -735,7 +737,7 @@ export async function executeDesktopCommand(options: {
       if (ZCODE_PRODUCT_FLAVOR === "production") {
         checkForUpdateMenuClick(targetWindow);
       } else {
-        options.logger.info("[auto-update] Preview 已禁用手动更新检查");
+        options.logger.info("[auto-update] 当前产品已禁用手动更新检查");
       }
       return;
     case DesktopCommandIds.RelaunchApp:

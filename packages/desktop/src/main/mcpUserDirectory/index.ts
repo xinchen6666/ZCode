@@ -15,7 +15,12 @@ import type {
   NativeMcpServerRecord,
   SaveCliMcpToUserDirectoryRequest,
 } from "@zcode/shared";
-import { readJsonObjectFileForUpdate, updateJsonObjectFile } from "@zcode/services/node";
+import { ZCODE_PRODUCT_FLAVOR } from "@zcode/shared";
+import {
+  getDataBaseDir,
+  readJsonObjectFileForUpdate,
+  updateJsonObjectFile,
+} from "@zcode/services/node";
 import type { McpConfigKeyName } from "./types.js";
 import { isRecord } from "./utils.js";
 import { migrateLegacyCommonMcp } from "./legacy.js";
@@ -76,7 +81,13 @@ function buildDirectoryConfigPath(
   scope: Exclude<McpScope, "common">,
   workspacePath?: string,
 ): string {
-  const baseDir = scope === "user" ? resolveUserHomeDir() : workspacePath;
+  // 只隔离应用级 .zcode；显式工作区和通用 .agents 仍以真实目录为准。
+  const baseDir =
+    scope !== "user"
+      ? workspacePath
+      : descriptor.directorySource === "zcode" && ZCODE_PRODUCT_FLAVOR === "redbox"
+        ? getDataBaseDir()
+        : resolveUserHomeDir();
   if (!baseDir) {
     throw new Error(
       `Missing workspace path for ${descriptor.directorySource} workspace MCP config`,

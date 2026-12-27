@@ -15,6 +15,7 @@ import {
   type WorkspaceHookEventName,
 } from "@zcode/shared/workspace-hook-discovery";
 import { readJsonObjectFileForUpdate, updateJsonObjectFile } from "#src/fs/atomicFileUtils.js";
+import { getUserZCodeRootDir } from "#src/paths.js";
 import { checkRemoteSyncDirectoryWriteAccess } from "#src/remote-sync/remoteSyncWriteAccess.js";
 import { resolveUserHomeDir } from "#src/subagents/subagentStorage.js";
 import type { IDataSyncCategoryService } from "./contract.js";
@@ -37,7 +38,7 @@ interface HookEntry {
 
 /** 只同步用户级 `~/.zcode/cli/config.json` 的 hooks；`~/.agents`、`~/.claude` 下的只读来源不读。 */
 function userConfigPath(): string {
-  return join(resolveUserHomeDir(), ".zcode", "cli", "config.json");
+  return join(getUserZCodeRootDir(), "cli", "config.json");
 }
 
 function sha256(value: string): string {

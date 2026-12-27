@@ -7,7 +7,10 @@ import {
   zcodeStoragePreparationFrameSchema,
   type DatabaseStartupState,
 } from "@zcode/shared";
-import { resolveDefaultZCodeAgentCommand } from "@zcode/services/storage-startup";
+import {
+  applyProductStorageEnv,
+  resolveDefaultZCodeAgentCommand,
+} from "@zcode/services/storage-startup";
 
 type Phase = NonNullable<DatabaseStartupState["databasePhase"]>;
 import { workerMessageSchema } from "./contract.js";
@@ -98,10 +101,13 @@ export async function prepareSessionStorage(options: {
   if (!command?.supportsStorageStartup || !command.storagePreparationEntry)
     throw statusError("unsupported_runtime");
   const entry = command.storagePreparationEntry;
+  // CLI 启动准备与后续 Agent 必须指向同一库；不能先在默认库上执行迁移。
+  const childEnv = { ...process.env, ...options.env, ...command.env };
+  applyProductStorageEnv(childEnv, true);
   await new Promise<void>((resolve, reject) => {
     const child = new Worker(entry, {
       argv: ["app-server", "--stdio", "--prepare-storage", "--cwd", command.cwd ?? options.cwd],
-      env: { ...process.env, ...options.env, ...command.env },
+      env: childEnv,
       stdin: true,
       stdout: true,
       stderr: true,

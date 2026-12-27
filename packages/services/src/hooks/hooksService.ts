@@ -25,7 +25,8 @@ import {
 } from "@zcode/shared/workspace-hook-discovery";
 import { parseWorkspaceHookTrustStoreContent } from "@zcode/shared/workspace-hook-trust-store-file";
 import { createServiceLogger, type ServiceLogger } from "#src/logger/serviceLogger.js";
-import { getDataBaseDir } from "#src/paths.js";
+import { ZCODE_PRODUCT_FLAVOR } from "@zcode/shared";
+import { getDataBaseDir, getUserZCodeRootDir } from "#src/paths.js";
 import type { IHooksService } from "./hooks.js";
 import { updateJsonObjectFile } from "#src/fs/atomicFileUtils.js";
 import {
@@ -72,7 +73,7 @@ function resolveUserHomeDir(): string {
 function getRootDir(source: SettingsDirectorySource, workspacePath?: string): string {
   const baseDir = workspacePath ?? resolveUserHomeDir();
   if (source === "zcode") {
-    return workspacePath ? join(baseDir, ".zcode") : join(baseDir, ".zcode", "cli");
+    return workspacePath ? join(baseDir, ".zcode") : join(getUserZCodeRootDir(baseDir), "cli");
   }
   return join(baseDir, source === "agents" ? ".agents" : ".claude");
 }
@@ -175,13 +176,13 @@ async function readPersistentWorkspaceHookTrustDigests(
   const storage = isRecord(userConfig.storage) ? userConfig.storage : {};
   const configured = typeof storage.dir === "string" ? storage.dir.trim() : "";
   const home = resolveUserHomeDir();
-  const storageRoot = configured
+  const storageRoot = ZCODE_PRODUCT_FLAVOR !== "redbox" && configured
     ? configured.startsWith("~/")
       ? join(home, configured.slice(2))
       : isAbsolute(configured)
         ? resolve(configured)
         : resolve(home, configured)
-    : join(home, ".zcode");
+    : getUserZCodeRootDir(home);
   const trustFilePath = join(storageRoot, "security", "workspace-hook-trust-v1.json");
 
   // 异步读取 + ENOENT 区分：不用 existsSync 预检——同步调用会阻塞服务

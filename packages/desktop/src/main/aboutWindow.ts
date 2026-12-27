@@ -3,6 +3,8 @@ interface CustomAboutDialogHtmlInput {
   appVersion: string;
   copyright: string;
   optimizationLine: string;
+  distribution?: string;
+  baseline?: string;
   versionLabel: string;
   okButtonLabel: string;
 }
@@ -128,6 +130,13 @@ export function createCustomAboutDialogHtml(input: CustomAboutDialogHtmlInput): 
       }
 
 
+      .meta.distribution {
+        margin-top: 16px;
+        gap: 8px;
+        font-size: 12px;
+        overflow-wrap: anywhere;
+      }
+
       .ok-button {
         width: 100%;
         height: 36px;
@@ -195,7 +204,9 @@ export function createCustomAboutDialogHtml(input: CustomAboutDialogHtmlInput): 
             ${escapeHtml(input.applicationName)}<br />
             ${escapeHtml(input.versionLabel)} ${escapeHtml(input.appVersion)}
           </h1>
-          <div class="meta">
+          <div class="meta${input.distribution ? " distribution" : ""}">
+            ${input.distribution ? `<div>${escapeHtml(input.distribution)}</div>` : ""}
+            ${input.baseline ? `<div>${escapeHtml(input.baseline)}</div>` : ""}
             ${input.optimizationLine ? `<div>${escapeHtml(input.optimizationLine)}</div>` : ""}
             <div>${escapeHtml(input.copyright)}</div>
           </div>

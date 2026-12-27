@@ -1,3 +1,5 @@
+import { getUserZCodeRootDir } from "#src/paths.js";
+import { ZCODE_PRODUCT_FLAVOR } from "@zcode/shared";
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
@@ -29,6 +31,7 @@ export async function resolveSubagentStateFile(options?: SubagentStorageOptions)
 }
 
 export async function resolveZCodeStorageRoot(options?: SubagentStorageOptions): Promise<string> {
+  if (ZCODE_PRODUCT_FLAVOR === "redbox") return getUserZCodeRootDir();
   const config = await readUserCliConfig(options);
   const storage = isObjectRecord(config.storage) ? config.storage : {};
   const storageDir =
@@ -50,7 +53,7 @@ async function readUserCliConfig(
 ): Promise<Record<string, unknown>> {
   try {
     const raw = await readFile(
-      join(resolveUserHomeDir(options), ".zcode", "cli", "config.json"),
+      join(getUserZCodeRootDir(resolveUserHomeDir(options)), "cli", "config.json"),
       "utf8",
     );
     const parsed = JSON.parse(raw) as unknown;

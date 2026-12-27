@@ -3,6 +3,17 @@
  */
 import type { DatabaseSync } from "node:sqlite";
 import type { ProjectStorageContract } from "#src/project-storage/contract.js";
+import type { applyProductStorageEnv } from "#src/project-storage/startup-entry.js";
+
+/** 同一条处理链交给准备 Worker 和后续 CLI；不要把进程自己的环境对象传进去。 */
+export function exampleSessionWorkerEnv(
+  bind: typeof applyProductStorageEnv,
+  commandEnv?: NodeJS.ProcessEnv,
+): NodeJS.ProcessEnv {
+  const child = { ...process.env, ...commandEnv };
+  bind(child, true);
+  return child;
+}
 
 export async function exampleProjectStorage(
   port: ProjectStorageContract,

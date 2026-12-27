@@ -4,7 +4,7 @@
  */
 import { join, resolve } from "node:path";
 import type { RootsResolverPort } from "../app/ports.js";
-import type { StorageRootSpec } from "@zcode/shared";
+import { ZCODE_PRODUCT_FLAVOR, type StorageRootSpec } from "@zcode/shared";
 
 export const ZCODE_DATA_DIR_NAME = ".zcode";
 
@@ -33,7 +33,11 @@ export function createStorageRootsResolver(params: {
   getDataBaseDir: () => string;
 }): RootsResolverPort {
   return {
-    resolveRoots: async () =>
-      resolveStorageRoots({ homeDir: params.getHomeDir(), dataBaseDir: params.getDataBaseDir() }),
+    resolveRoots: async () => {
+      // Redbox 的固定根不是普通版的第二个可清理目录；不能顺带枚举真实 HOME/.zcode。
+      const dataBaseDir = params.getDataBaseDir();
+      const homeDir = ZCODE_PRODUCT_FLAVOR === "redbox" ? dataBaseDir : params.getHomeDir();
+      return resolveStorageRoots({ homeDir, dataBaseDir });
+    },
   };
 }

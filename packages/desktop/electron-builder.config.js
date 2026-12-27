@@ -67,6 +67,10 @@ const desktopProductIdentity = resolveDesktopProductIdentity({
   ...process.env,
   ZCODE_ENV: builtinProviderConfig.environment,
 });
+const isRedbox = desktopProductIdentity.flavor === "redbox";
+if (isRedbox && (targetPlatform.os !== "win32" || targetPlatform.arch !== "x64")) {
+  throw new Error("Redbox candidates only support Windows x64");
+}
 const nativeSearchReleasePlan = resolveNativeSearchReleasePlan({
   platform: targetPlatform.os,
   arch: targetPlatform.arch,
@@ -651,13 +655,23 @@ export default {
   // Linux deb 打包（fpm）会校验 package metadata 中的 homepage、author.email、maintainer。
   // CI 环境下若这些字段缺失会在产物阶段直接失败。这里统一在构建配置补齐，避免依赖外部注入。
   extraMetadata: {
-    version: buildMetadata.appVersion,
+    version: isRedbox ? buildMetadata.productVersion : buildMetadata.appVersion,
+    // electron-builder 从包名派生安装缓存；仅改 productName 仍可能复用上游缓存。
+    ...(isRedbox
+      ? {
+          name: "zcode-redbox-1512711852",
+          productName: desktopProductIdentity.productName,
+          description: "ZCode Redbox (unofficial personal build)",
+        }
+      : {}),
     zcodeProductFlavor: desktopProductIdentity.flavor,
-    homepage: "https://zcode.z.ai",
-    author: {
-      name: "ZCode",
-      email: "dev@zcode.z.ai",
-    },
+    ...(isRedbox ? {} : { homepage: "https://zcode.z.ai" }),
+    author: isRedbox
+      ? { name: "Redbox (unofficial personal build)" }
+      : {
+          name: "ZCode",
+          email: "dev@zcode.z.ai",
+        },
   },
   // macOS 签名阶段会对 Electron Framework 下每个语言包逐个 codesign。
   // 默认全量语言会产生大量 locale.pak 签名调用，显著拉长打包时长。
@@ -989,17 +1003,21 @@ export default {
   // 打包阶段统一复用安装时准备好的原生文件，避免 electron-builder 再触发一轮不受控的本地编译。
   npmRebuild: false,
   // OAuth deep link 协议注册（macOS 打包后需要 Info.plist 中声明 CFBundleURLTypes）
-  protocols: [
-    {
-      // 协议处理器的展示名之前使用小写 scheme，打包产物里的协议描述无法体现产品名。
-      // 展示名跟随安装包身份；scheme 仍保持 zcode，因此两个应用中最后注册者会成为默认 handler。
-      name: desktopProductIdentity.productName,
-      schemes: ["zcode"],
-    },
-  ],
+  protocols: isRedbox
+    ? []
+    : [
+        {
+          // 协议处理器的展示名之前使用小写 scheme，打包产物里的协议描述无法体现产品名。
+          // 展示名跟随安装包身份；scheme 仍保持 zcode，因此两个应用中最后注册者会成为默认 handler。
+          name: desktopProductIdentity.productName,
+          schemes: ["zcode"],
+        },
+      ],
   // 「用 ZCode 打开」：向系统登记输入框支持的附件类型（备选程序，不抢默认），
   // 文件交给主进程后放进当前会话输入框，见 docs/desktop/open-file-with-zcode.md。
-  fileAssociations: buildAttachmentFileAssociations(desktopProductIdentity.productName),
+  fileAssociations: isRedbox
+    ? []
+    : buildAttachmentFileAssociations(desktopProductIdentity.productName),
   mac: {
     minimumSystemVersion: "13.0.0",
     target: ["dmg", "zip"],
@@ -1117,6 +1135,12 @@ export default {
   },
   nsis: {
     oneClick: false,
+    ...(isRedbox
+      ? {
+          shortcutName: "ZCode Redbox (Personal)",
+          uninstallDisplayName: "ZCode Redbox (Personal) ${version}",
+        }
+      : {}),
     allowToChangeInstallationDirectory: true,
     // Windows 安装流程使用独立安装图标，和应用运行时图标解耦。
     installerIcon: "build/icon_installer.ico",

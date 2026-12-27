@@ -8,7 +8,10 @@ import tailwindcss from "@tailwindcss/vite";
 import { resolveZCodeEndpointOrigin } from "@zcode/shared/zcodeEndpoint";
 import { pdfJsCMapsPlugin } from "../ui/vite/pdfJsCMapsPlugin.js";
 import { getBuildMetadata } from "./scripts/build-metadata.mjs";
-import { resolveDesktopProductFlavor } from "./scripts/desktop-product-identity.mjs";
+import {
+  desktopProductIdentities,
+  resolveDesktopProductFlavor,
+} from "./scripts/desktop-product-identity.mjs";
 
 // 动态加载仓库根的构建工具，避免配置打包后其 import.meta.dirname 被重定位到 desktop。
 // 构建期可选能力（ARMS、事件上报、自动更新），见 docs/desktop/build-time-optional-capabilities.md
@@ -177,6 +180,10 @@ export default defineConfig(({ command, mode }) => {
     ...env,
     ZCODE_ENV: zcodeEnv,
   });
+  // .env 只负责端点等设置，不能让渲染器单独切到与 Main 和安装包不同的身份。
+  if ((zcodeProductFlavor === "redbox") !== (buildMetadata.productFlavor === "redbox")) {
+    throw new Error("Redbox renderer and desktop identity must match");
+  }
   const e2eCoverageEnabled =
     env.ZCODE_E2E_COVERAGE === "1" || process.env.ZCODE_E2E_COVERAGE === "1";
   const e2eStoreBridgeEnabled =
@@ -196,6 +203,19 @@ export default defineConfig(({ command, mode }) => {
       ? [createReactScanDevPlugin()]
       : []),
     ...(e2eCoverageEnabled ? [createE2EUIRendererCoveragePlugin(repoRoot)] : []),
+    ...(zcodeProductFlavor === "redbox"
+      ? [
+          {
+            name: "redbox-window-title",
+            transformIndexHtml(html: string) {
+              return html.replace(
+                "<title>ZCode</title>",
+                `<title>${desktopProductIdentities.redbox.productName}</title>`,
+              );
+            },
+          },
+        ]
+      : []),
     pdfJsCMapsPlugin(),
     react(),
     tailwindcss(),
@@ -222,6 +242,7 @@ export default defineConfig(({ command, mode }) => {
     server: { port: 5174, strictPort: true },
     define: {
       __ZCODE_VERSION__: JSON.stringify(buildMetadata.appVersion),
+      __ZCODE_PRODUCT_VERSION__: JSON.stringify(buildMetadata.productVersion),
       __ZCODE_MIN_COMPATIBLE_VERSION__: JSON.stringify(buildMetadata.minCompatibleVersion),
       __ZCODE_COMMIT__: JSON.stringify(buildMetadata.buildCommitId),
       __ZCODE_BUILD_TIME__: JSON.stringify(buildMetadata.buildTime),

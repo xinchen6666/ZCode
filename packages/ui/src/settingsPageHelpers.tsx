@@ -12,6 +12,8 @@ import {
   LOCALE_NATIVE_NAMES,
   REPLY_LANGUAGE_MAX_LENGTH,
   SUPPORTED_LOCALES,
+  ZCODE_DESKTOP_UPDATE_PREFERENCES_SUPPORTED,
+  ZCODE_PRODUCT_FLAVOR,
 } from "@zcode/shared";
 import {
   TID_SETTINGS_ASK_USER_QUESTION_AUTO_RESOLUTION_SWITCH,
@@ -22,7 +24,7 @@ import {
   TID_SETTINGS_TOTAL_TOKENS_REMINDER_SWITCH,
   TID_SETTINGS_AGENT_ALWAYS_BACKGROUND_SWITCH,
 } from "@zcode/shared/test-ids";
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback, useEffect, useMemo } from "react";
 import type { IPlatformService } from "@zcode/shared";
 import {
   TID_SETTINGS_LOCALE_SELECT_ITEM,
@@ -67,6 +69,8 @@ export { SETTINGS_SECTION_GROUPS, SETTINGS_SECTIONS };
 export { isSettingsSectionAvailable };
 
 const TASK_AUTO_ARCHIVE_DAY_OPTIONS = [3, 7, 14, 30] as const;
+const DEFAULT_SHELL_SELECTION: IntegratedTerminalShellSelection = { mode: "auto" };
+const EMPTY_SHELL_OPTIONS: IntegratedTerminalShellOption[] = [];
 const ZCODE_INTERACTION_BEHAVIOR_OPTIONS: readonly ZCodeInteractionBehavior[] = ["queue", "guide"];
 
 /**
@@ -159,8 +163,8 @@ export function GeneralSectionContent({
   dataBaseDir,
   terminalInheritSystemProfile = true,
   terminalFontFamily = "",
-  integratedTerminalShell = { mode: "auto" },
-  integratedTerminalShellOptions = [],
+  integratedTerminalShell = DEFAULT_SHELL_SELECTION,
+  integratedTerminalShellOptions = EMPTY_SHELL_OPTIONS,
   httpProxy = "",
   httpProxyNoProxy = "",
   httpProxyCaCertPath = "",
@@ -257,26 +261,28 @@ export function GeneralSectionContent({
   const isTerminalFontFamilyDirty = normalizedTerminalFontFamily !== terminalFontFamily;
   const integratedTerminalShellValue =
     integratedTerminalShell.mode === "shell" ? integratedTerminalShell.id : "auto";
-  const selectedIntegratedTerminalShellOption =
-    integratedTerminalShell.mode === "shell"
-      ? (integratedTerminalShellOptions.find(
-          (option) => option.id === integratedTerminalShell.id,
-        ) ?? {
-          dialect: integratedTerminalShell.dialect,
-          id: integratedTerminalShell.id,
-          label: integratedTerminalShell.label,
-          path: integratedTerminalShell.path,
-          source: "system" as const,
-        })
-      : undefined;
-  const visibleIntegratedTerminalShellOptions = selectedIntegratedTerminalShellOption
-    ? [
-        selectedIntegratedTerminalShellOption,
-        ...integratedTerminalShellOptions.filter(
-          (option) => option.id !== selectedIntegratedTerminalShellOption.id,
-        ),
-      ]
-    : integratedTerminalShellOptions;
+  const visibleIntegratedTerminalShellOptions = useMemo(() => {
+    const selectedIntegratedTerminalShellOption =
+      integratedTerminalShell.mode === "shell"
+        ? (integratedTerminalShellOptions.find(
+            (option) => option.id === integratedTerminalShell.id,
+          ) ?? {
+            dialect: integratedTerminalShell.dialect,
+            id: integratedTerminalShell.id,
+            label: integratedTerminalShell.label,
+            path: integratedTerminalShell.path,
+            source: "system" as const,
+          })
+        : undefined;
+    return selectedIntegratedTerminalShellOption
+      ? [
+          selectedIntegratedTerminalShellOption,
+          ...integratedTerminalShellOptions.filter(
+            (option) => option.id !== selectedIntegratedTerminalShellOption.id,
+          ),
+        ]
+      : integratedTerminalShellOptions;
+  }, [integratedTerminalShell, integratedTerminalShellOptions]);
 
   const handleTerminalFontFamilySave = useCallback(async () => {
     await onTerminalFontFamilyChange(normalizedTerminalFontFamily);
@@ -613,27 +619,29 @@ export function GeneralSectionContent({
 
       <SettingsGroupCard>
         {isDesktop ? (
+          <SettingsRow
+            searchId="settings.desktopChromiumHardwareAcceleration"
+            label={intl.formatMessage({
+              id: "settings.desktopChromiumHardwareAcceleration",
+            })}
+            description={intl.formatMessage({
+              id: "settings.desktopChromiumHardwareAccelerationDescription",
+            })}
+            control={
+              <Switch
+                aria-label={intl.formatMessage({
+                  id: "settings.desktopChromiumHardwareAcceleration",
+                })}
+                checked={desktopChromiumHardwareAccelerationEnabled}
+                onCheckedChange={(checked) => {
+                  void onDesktopChromiumHardwareAccelerationChange(checked);
+                }}
+              />
+            }
+          />
+        ) : null}
+        {isDesktop && ZCODE_DESKTOP_UPDATE_PREFERENCES_SUPPORTED ? (
           <>
-            <SettingsRow
-              searchId="settings.desktopChromiumHardwareAcceleration"
-              label={intl.formatMessage({
-                id: "settings.desktopChromiumHardwareAcceleration",
-              })}
-              description={intl.formatMessage({
-                id: "settings.desktopChromiumHardwareAccelerationDescription",
-              })}
-              control={
-                <Switch
-                  aria-label={intl.formatMessage({
-                    id: "settings.desktopChromiumHardwareAcceleration",
-                  })}
-                  checked={desktopChromiumHardwareAccelerationEnabled}
-                  onCheckedChange={(checked) => {
-                    void onDesktopChromiumHardwareAccelerationChange(checked);
-                  }}
-                />
-              }
-            />
             <SettingsRow
               searchId="settings.receivePreviewUpdates"
               label={intl.formatMessage({ id: "settings.receivePreviewUpdates" })}
@@ -765,9 +773,13 @@ export function GeneralSectionContent({
         <SettingsRow
           searchId="settings.dataBaseDir"
           label={intl.formatMessage({ id: "settings.dataBaseDir" })}
-          description={intl.formatMessage({
-            id: "settings.dataBaseDirDescription",
-          })}
+          description={
+            ZCODE_PRODUCT_FLAVOR === "redbox"
+              ? "ZCode Redbox"
+              : intl.formatMessage({
+                  id: "settings.dataBaseDirDescription",
+                })
+          }
           control={
             <DataBaseDirControl
               dataBaseDir={dataBaseDir}

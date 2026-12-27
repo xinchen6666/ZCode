@@ -5,6 +5,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { homedir } from "node:os";
+import { ZCODE_PRODUCT_FLAVOR } from "@zcode/shared";
 import type {
   McpServerConfig,
   MigrateLegacyCommonMcpRequest,
@@ -193,6 +194,8 @@ async function readLegacyCommonMcpFromLevelDbDir(
 }
 
 function buildLegacyCommonMcpStorageCandidates(request?: MigrateLegacyCommonMcpRequest): string[] {
+  // 新身份首次启动不能扫描官方应用的旧 Local Storage 或导入其 MCP 配置。
+  if (ZCODE_PRODUCT_FLAVOR === "redbox") return [];
   const candidates: string[] = [];
   if (request?.legacyStorageDir) {
     candidates.push(request.legacyStorageDir);

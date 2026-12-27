@@ -4,6 +4,8 @@ import {
   DATA_BASE_DIR_MIGRATION_CORRUPT_ERROR_CODE,
   DATA_BASE_DIR_MIGRATION_SYMLINK_ERROR_CODE,
   DATA_BASE_DIR_MIGRATION_UNVERIFIED_ERROR_CODE,
+  ZCODE_PRODUCT_FLAVOR,
+  ZCODE_REDBOX_DATA_BASE_DIR_NAME,
   getDataBaseDirMigrationErrorCode,
   isDataBaseDirForbiddenWindowsInstallDirError,
 } from "@zcode/shared";
@@ -87,6 +89,19 @@ export function DataBaseDirControl({
     }
   }, [defaultHomeDir, localDataBaseDir, onDataBaseDirChange]);
 
+  // 固定根不提供复制、保存或重定向按钮；不显示旧指针或把真实 HOME 当成生效目录。
+  if (ZCODE_PRODUCT_FLAVOR === "redbox") {
+    return (
+      <Input
+        size="lg"
+        data-testid={TID_SETTINGS_DATA_BASE_DIR_INPUT}
+        aria-label={intl.formatMessage({ id: "settings.dataBaseDir" })}
+        value={`~/${ZCODE_REDBOX_DATA_BASE_DIR_NAME}/.zcode`}
+        readOnly
+        className="w-[320px] max-w-full font-mono"
+      />
+    );
+  }
   return (
     <div className="flex w-[320px] min-w-0 flex-col gap-2">
       <div className="flex items-center gap-2">

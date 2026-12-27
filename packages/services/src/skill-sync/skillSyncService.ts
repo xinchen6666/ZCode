@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { readFile, readdir, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
+import { getUserZCodeRootDir } from "#src/paths.js";
 import { basename, dirname, join, relative } from "node:path";
 import { parse as parseYaml } from "yaml";
 import { SKILL_DATA_SYNC_MAX_ITEM_BYTES } from "@zcode/shared";
@@ -34,7 +35,7 @@ export function resolveUserHomeDir(): string {
 }
 
 export function getUserZcodeSkillRoot(): string {
-  return join(resolveUserHomeDir(), ".zcode", "skills");
+  return join(getUserZCodeRootDir(), "skills");
 }
 
 function getUserAgentsSkillRoot(): string {

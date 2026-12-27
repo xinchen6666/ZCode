@@ -2,7 +2,7 @@
 
 提供设置项搜索入口和设置行定位。行为规格见 [设置页侧栏布局](../../../../docs/ui/settings-sidebar-layout.md#设置项模糊搜索)。
 
-- SettingsSearch 只持有当前对话框和查询草稿，从已有分类、翻译及平台可见性投影结果，不挂载未选中的设置页。
+- SettingsSearch 只持有当前对话框和查询草稿，从已有分类、翻译及平台可见性投影结果，不挂载未选中的设置页。通过 `@zcode/shared` 读取只读构建能力，按[产品身份](../../../../docs/specs/redbox-product-identity.md)与通用设置共用更新偏好可见性；Redbox 不索引两个官方更新开关或数据迁移说明，仍可按名称定位固定数据目录。
 - SettingsPage 接收 SettingsSearchResult，沿用原导航，并持有唯一定位目标。设置行实际挂载时按稳定 id 滚动、聚焦和高亮；每次命中的高亮在约 2 秒后自动消失，不改变焦点或滚动位置。旧轮次到期不影响后续命中。
 - 定位不操作控件，不保存配置，不更改 Host 或 workspace。查询与关闭对话框没有持久化副作用。
 - 新固定设置行在 settingsSearchIndex 中登记翻译 id、所属分类、说明和可见条件，并把相同 id 传给 SettingsRow。动态用户资源和条件授权操作由原页面管理。

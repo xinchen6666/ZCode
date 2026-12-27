@@ -281,6 +281,7 @@ modules:
       - packages/services/src/project-storage/contract.ts
       - packages/services/src/project-storage/startup.ts
       - packages/services/src/project-storage/startup-entry.ts
+      - packages/services/src/project-storage/product-data-root.ts
     layers:
       adapters: .
     owner: conversation
@@ -1962,6 +1963,7 @@ modules:
     managed: true
     requires:
       - ui
+      - shared
     publicEntrypoints:
       - packages/ui/src/settings-search/index.ts
       - packages/ui/src/settings-search/contract.ts

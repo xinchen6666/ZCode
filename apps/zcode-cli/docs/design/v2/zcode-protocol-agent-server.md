@@ -59,6 +59,8 @@ CLI 入口在第一次异步初始化前接管 stdin/stdout 和信号，拥有�
 `RunZCodeProtocolAgentOptions.lifecycle` 接收取消信号、发起退出并读取同一个绝对 deadline；
 它只释放运行时资源，不决定进程退出码。`--prepare-storage` Worker 和 plugin-host 保持各自生命周期。
 
+隔离存储准备：当个人桌面 Host 指定独立的 `ZCODE_DATA_BASE_DIR` 命名空间时，启动前先核对绝对 `ZCODE_HOME` 与绝对 `ZCODE_SESSION_DB_PATH` 均与该根一致，缺失或不一致时失败；通过后，`--prepare-storage` 只解析该环境的存储配置，不载入或迁移进程家目录下的用户配置。Node Worker 的 `env` 是副本，不能假设修改副本能重定向 `os.homedir()`。只有 Host 启动的隔离 Worker 和其本地 Agent 共享这个已固定的数据库路径；未选择该隔离命名空间的相对或绝对路径、普通 CLI 会话仍沿用配置优先级与 cwd 解析，不新增环境变量、协议帧或数据库迁移。回归检查隔离时不读取默认配置、普通启动仍按旧方式解析。
+
 ```mermaid
 stateDiagram-v2
   [*] --> starting

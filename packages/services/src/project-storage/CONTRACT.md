@@ -38,6 +38,10 @@ App 控制创建与普通创建共用 `reserveCreatedTask` 的创建回执：会
 
 启动入口复用 session 模块公开的旧 Repo 与迁移适配器：先 SQL 迁移并提交，再逐一 ensureReady/close，最后标记 prepared。Worker 必须注入旧 settings 以完成首次项目导入；进度复制迁移事实，失败不撤回已提交计数。storage-startup 子路径保持不变。
 
+`product-data-root.ts` 是进程级用户路径策略的独立入口，只依赖 Node 与 shared，不回引仓库或启动服务。普通版保留自定义目录、环境和引导语义；Redbox 在模块装配时确定唯一根，若遇到指向外部的目录链接或共享关键文件则停止启动，不回退、不扫描其他产品。
+
+桌面启动 CLI 存储 Worker 前，在合并继承环境与部署命令后，对新环境对象调用 `applyProductStorageEnv(env, true)`；此入口与实际 CLI 子进程共享路径策略，不改写宿主 HOME、工作区路径或数据库内容。Redbox 使用独立的绝对会话库路径，不从宿主环境继承凭据位置；其他产品不改写环境。
+
 桌面启动 Worker 可在有核验线索时对生效任务库执行完整性检查及原位索引修复。只为已知二级索引的可验证不一致执行 `REINDEX`；写锁内复核通过才单独提交，不重写业务表、迁移账本或 SQLite 主文件，不替换/删除 WAL。未知问题不得采用该写入路径。普通无核验线索的启动不遍历全库；迁移目标检查与远端持库服务不获得启动修复权限。
 
 显式本地打开目录使用 saveProject 的 reuseExistingRoot 选项：仅接受无 ID、无编辑字段的单 root 请求。目录异步校验与 normalize 后，由同一 Host 写事务复用包含该 root 的未删除项目或创建单 root 项目；主要目录匹配优先，其后按 position、ID 稳定选择。复用不改项目元数据，不恢复已删除项目。普通保存、全局新任务和远程入口不启用此选项。

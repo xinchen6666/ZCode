@@ -2,7 +2,7 @@ import type { ZCodeRuntimeEnv } from "./runtimeEnv.js";
 
 export type ZCodeEnv = "test" | "production";
 /** 安装包身份：决定应用名、app id、Electron 数据目录与更新策略；与后端环境 `ZCodeEnv` 是两个轴。 */
-export type ZCodeProductFlavor = "production" | "preview";
+export type ZCodeProductFlavor = "production" | "preview" | "redbox";
 export type ArmsRumEnv = "local" | "prod";
 
 // 非构建环境（如 e2e 测试的 mocha）下 define 不存在，用 typeof 检查 + fallback 避免 ReferenceError
@@ -30,6 +30,10 @@ export function normalizeZCodeProductFlavor(
   zcodeEnv: ZCodeEnv,
 ): ZCodeProductFlavor {
   const normalized = value?.trim().toLowerCase();
+  if (normalized === "redbox") {
+    if (zcodeEnv !== "production") throw new Error("Redbox requires the production backend");
+    return normalized;
+  }
   if (normalized === "production" || normalized === "preview") {
     return normalized;
   }
@@ -40,6 +44,8 @@ export const ZCODE_PRODUCT_FLAVOR = normalizeZCodeProductFlavor(
   typeof __ZCODE_PRODUCT_FLAVOR__ !== "undefined" ? __ZCODE_PRODUCT_FLAVOR__ : undefined,
   ZCODE_ENV,
 );
+/** 个人版固定命名空间：路径服务负责定位；设置页只显示相对位置，不自行解析 HOME。 */
+export const ZCODE_REDBOX_DATA_BASE_DIR_NAME = ".zcode-redbox-1512711852" as const;
 export const ZCODE_APP_VERSION_ENV = "ZCODE_APP_VERSION" as const;
 export const ZCODE_BUILD_COMMIT_ID_ENV = "ZCODE_BUILD_COMMIT_ID" as const;
 /**
@@ -63,9 +69,13 @@ export const ZCODE_TELEMETRY_REPORT_ENDPOINT: string =
   typeof __ZCODE_TELEMETRY_REPORT_ENDPOINT__ !== "undefined"
     ? __ZCODE_TELEMETRY_REPORT_ENDPOINT__
     : "";
+// 正式与 Preview 继续共用更新偏好，实际更新器是否启用由独立的构建开关决定。
+export const ZCODE_DESKTOP_UPDATE_PREFERENCES_SUPPORTED = ZCODE_PRODUCT_FLAVOR !== "redbox";
 /** 桌面自动更新是否启用。 */
 export const ZCODE_AUTO_UPDATE_ENABLED: boolean =
-  typeof __ZCODE_AUTO_UPDATE_ENABLED__ !== "undefined" ? __ZCODE_AUTO_UPDATE_ENABLED__ : false;
+  ZCODE_PRODUCT_FLAVOR !== "redbox" && typeof __ZCODE_AUTO_UPDATE_ENABLED__ !== "undefined"
+    ? __ZCODE_AUTO_UPDATE_ENABLED__
+    : false;
 
 /** 将本地运行态与编译期 ZCODE_ENV 映射为 ARMS 控制台识别的上报环境标签 */
 export function mapZCodeEnvToArmsRumEnv(runtimeEnv: ZCodeRuntimeEnv): ArmsRumEnv {

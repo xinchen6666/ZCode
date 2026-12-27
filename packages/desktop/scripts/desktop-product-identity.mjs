@@ -23,9 +23,20 @@ const PREVIEW_IDENTITY = Object.freeze({
   cuaHelperInstallVariant: "preview",
 });
 
+// 应用 ID 和本地配置身份一旦采用就固定，不能从 git remote 或用户名动态推算。
+const REDBOX_IDENTITY = Object.freeze({
+  flavor: "redbox",
+  appId: "io.github.zcodefork1512711852.redbox",
+  productName: "ZCode Redbox",
+  linuxExecutableName: "zcode-redbox",
+  linuxPackageName: "zcode-redbox",
+  cuaHelperInstallVariant: null,
+});
+
 export const desktopProductIdentities = Object.freeze({
   production: PRODUCTION_IDENTITY,
   preview: PREVIEW_IDENTITY,
+  redbox: REDBOX_IDENTITY,
 });
 
 function normalizeDesktopZCodeEnv(env) {
@@ -57,7 +68,18 @@ export function isPreviewIdentityRequested(env = process.env) {
  * 未知 `ZCODE_ENV` 继续按 test 处理，和共享层 normalizeZCodeEnv 的 fail-safe 默认值一致。
  */
 export function resolveDesktopProductFlavor(env = process.env) {
-  if (isPreviewIdentityRequested(env)) {
+  const preview = isPreviewIdentityRequested(env);
+  const redbox = env.ZCODE_REDBOX_IDENTITY?.trim() ?? "";
+  if (redbox === "1") {
+    if (preview || normalizeDesktopZCodeEnv(env) !== "production") {
+      throw new Error("Redbox requires production and cannot be combined with Preview");
+    }
+    return "redbox";
+  }
+  if (redbox !== "" && redbox !== "0") {
+    throw new Error("Invalid ZCODE_REDBOX_IDENTITY: expected 1 or 0");
+  }
+  if (preview) {
     return "preview";
   }
   return normalizeDesktopZCodeEnv(env) === "production" ? "production" : "preview";
@@ -86,7 +108,10 @@ export function resolveWindowsAppUserModelIdForFlavor(flavor, runtime = { isPack
   if (runtime.isPackaged === false) {
     return "cn.aminer.zcode";
   }
-  return desktopProductIdentities[flavor === "preview" ? "preview" : "production"].appId;
+  if (!Object.hasOwn(desktopProductIdentities, flavor)) {
+    throw new Error("Unknown desktop product identity");
+  }
+  return desktopProductIdentities[flavor].appId;
 }
 
 export function resolveWindowsAppUserModelId(env = process.env, runtime = { isPackaged: true }) {

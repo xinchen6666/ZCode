@@ -1,10 +1,15 @@
+import { basename, isAbsolute, join } from "node:path";
 import { createNodePluginAdapter } from "@zcode/adapters/plugins";
 import { createOfficialPluginPreparation } from "./app/bundled-plugins.js";
 import { resolveZCodePlugins } from "./plugins.js";
 import { createMcpTransportFetch } from "@zcode/adapters";
 import { createSharedZCodeCredentialStore } from "@zcode/adapters/auth";
 import { createCredentialCipherBridge } from "@zcode/shared/credential-security";
-import { credentialCipherReplySchema, zcodeProtocolMethods } from "@zcode/shared";
+import {
+  credentialCipherReplySchema,
+  ZCODE_REDBOX_DATA_BASE_DIR_NAME,
+  zcodeProtocolMethods,
+} from "@zcode/shared";
 import { createConfig, resolvePath } from "@zcode/adapters/config";
 import type { McpElicitationPort, McpNotificationPort } from "@zcode/contracts";
 import { createNodeModelSelectionFacade } from "@zcode/provider-node";
@@ -141,7 +146,21 @@ export async function runZCodeProtocolAgent(
   options: RunZCodeProtocolAgentOptions = {},
 ): Promise<void> {
   if (options.prepareStorageOnly) {
-    const config = createConfig({ env: options.env });
+    // Worker 的 process.env 是副本，os.homedir() 却可能仍是宿主目录。隔离启动已由 Host
+    // 同时指定绝对用户根和数据库，不得为解析路径去读取、乃至迁移其他产品的 config.json。
+    const base = options.env?.ZCODE_DATA_BASE_DIR ?? "";
+    const skipUserConfig = basename(base) === ZCODE_REDBOX_DATA_BASE_DIR_NAME;
+    if (skipUserConfig) {
+      const root = join(base, ".zcode");
+      if (
+        !isAbsolute(base) ||
+        options.env?.ZCODE_HOME !== root ||
+        options.env?.ZCODE_SESSION_DB_PATH !== join(root, "cli", "db", "db.sqlite")
+      ) {
+        throw new Error("Invalid isolated storage paths");
+      }
+    }
+    const config = createConfig({ env: options.env, skipUserConfig });
     await prepareProtocolStartupStorage({
       dbPath: getSessionDbPath(config, options.cwd),
       input: options.input ?? process.stdin,
