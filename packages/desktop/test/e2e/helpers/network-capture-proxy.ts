@@ -108,6 +108,8 @@ interface StartNetworkCaptureProxyOptions {
   responsePreviewLimitBytes?: number;
   recordResponseChunkTimeline?: boolean;
   responseMocks?: readonly E2ENetworkCaptureResponseMock[];
+  /** 只回放匹配项；未知路径不能回落到真实上游。 */
+  rejectUnmatched?: boolean;
   requestRedirects?: readonly { host: string; path: string; targetUrl: string }[];
 }
 
@@ -275,6 +277,11 @@ export async function startE2ENetworkCaptureProxy(
     const mockResponse = findResponseMock(record, options.responseMocks);
     if (mockResponse) {
       serveResponseMock(ctx, record, mockResponse);
+      return;
+    }
+    if (options.rejectUnmatched) {
+      // 抓包模式默认透传；只回放场景必须在这里结束，避免路径回归时真的发出请求。
+      serveResponseMock(ctx, record, { path: record.path, statusCode: 502, body: "{}" });
       return;
     }
 

@@ -2,6 +2,28 @@ version: 1
 
 # 存量模块先标记为 legacy；新模块或完成迁移的模块设置 managed: true。
 modules:
+  - id: deepseek-discovery
+    roots: [packages/services/src/model-provider/discovery]
+    managed: true
+    requires: [provider]
+    publicEntrypoints: [index.ts, contract.ts]
+    layers: {contract: contract.ts, domain: domain, adapters: .}
+    owner: model-provider
+  - id: deepseek-discovery-ui
+    roots:
+      - packages/ui/src/settings/model-provider-section/discovery
+      - packages/ui/src/hooks/useModelDiscovery.ts
+      - packages/ui/src/i18n/localeMessages.ts
+      - packages/ui/src/i18n/discoveryMessages.ts
+    managed: true
+    requires: [ui, provider, shared]
+    publicEntrypoints:
+      - packages/ui/src/settings/model-provider-section/discovery/index.tsx
+      - packages/ui/src/settings/model-provider-section/discovery/contract.ts
+      - packages/ui/src/hooks/useModelDiscovery.ts
+      - packages/ui/src/i18n/localeMessages.ts
+    layers: {ui: .}
+    owner: model-provider
   # windows-runtime-host：由 architecture:adopt 登记
   - id: windows-runtime-host
     roots:

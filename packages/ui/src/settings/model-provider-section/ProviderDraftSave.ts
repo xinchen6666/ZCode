@@ -9,6 +9,38 @@ export interface ProviderDraftValues {
   apiFormat: ProviderApiType;
   baseUrlValue: string;
   apiKeyValue: string;
+  /** 绑定输入密钥时的目标，不持久化，也不参与实际请求。 */
+  keyOrigin?: string;
+}
+
+export function connectionOrigin(value: string): string {
+  try {
+    const url = new URL(value);
+    return ["https:", "http:"].includes(url.protocol) && !url.username && !url.password
+      ? url.origin
+      : "";
+  } catch {
+    return "";
+  }
+}
+
+/** 地址失焦会立即保存，不能把原网关的 Key 或隐藏的自定义头绑定到另一个源。 */
+export function deepSeekConnectionBlock(
+  provider: ProviderSettingsFormProvider,
+  draft: Pick<ProviderDraftValues, "baseUrlValue" | "apiKeyValue" | "keyOrigin">,
+): "origin" | "headers" | undefined {
+  if (provider.templateId !== "deepseek" || provider.config.access?.type !== "api-key") return;
+  const saved = connectionOrigin(provider.config.api?.baseUrl ?? "");
+  const target = connectionOrigin(draft.baseUrlValue);
+  const key = draft.apiKeyValue.trim();
+  if (saved !== target && Object.keys(provider.config.api?.headers ?? {}).length) return "headers";
+  if (
+    key &&
+    (!target ||
+      (draft.keyOrigin ?? saved) !== target ||
+      (saved !== target && provider.config.access.apiKey?.trim() === key))
+  )
+    return "origin";
 }
 
 function normalizeConfiguredBaseUrl(value: string): string {
@@ -42,6 +74,7 @@ export function resolvePendingProviderDraftSave({
   nameConfirmed?: boolean;
   now: () => number;
 }): ProviderSettingsFormProvider | null {
+  if (deepSeekConnectionBlock(provider, draft)) return null;
   const label = draft.nameValue.trim();
   const baseURL = normalizeConfiguredBaseUrl(draft.baseUrlValue);
   // ID 和默认协议只用于空配置的表单展示，不是用户覆盖；脏检查与表单初始化必须同源。

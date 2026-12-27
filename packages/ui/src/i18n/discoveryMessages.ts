@@ -1,0 +1,93 @@
+export const discoveryZh = {
+  "settings.discovery.fetch": "获取模型",
+  "settings.discovery.destination": "使用当前密钥向 api.deepseek.com 查询，不测试聊天。",
+  "settings.discovery.title": "DeepSeek 可用模型",
+  "settings.discovery.description":
+    "只添加勾选的模型，保留已有配置。能力未知的模型可稍后手动调整。",
+  "settings.discovery.origin": "地址已换源，尚未保存。请为新地址重新输入密钥，或恢复原地址。",
+  "settings.discovery.headers": "原地址有自定义请求头。为保护凭据，未保存跨站变更，请新建供应商。",
+  "settings.discovery.key": "请填写有效的 DeepSeek API Key。",
+  "settings.discovery.unsupported":
+    "仅支持 DeepSeek 官方 Messages 地址。自定义网关请手动添加模型。",
+  "settings.discovery.selectAll": "全选可添加项",
+  "settings.discovery.clear": "取消全选",
+  "settings.discovery.added": "已添加",
+  "settings.discovery.add": "添加所选模型（{count}）",
+  "settings.discovery.loading": "正在获取模型…",
+  "settings.discovery.saving": "正在保存所选模型…",
+  "settings.discovery.empty": "当前密钥没有返回模型。请检查账户权限，或手动添加。",
+  "settings.discovery.unknown": "Messages 能力未知，请核对配置",
+  "settings.discovery.incompatible": "不支持 Messages 或文本输入输出",
+  "settings.discovery.context": "上下文 {value}",
+  "settings.discovery.output": "输出上限 {value}",
+  "settings.discovery.textIn": "文本输入",
+  "settings.discovery.imageIn": "图片输入",
+  "settings.discovery.textOut": "文本输出",
+  "settings.discovery.effort": "推理强度 {value}",
+  "settings.discovery.defaultLevel": "默认档位 {value}",
+  "settings.discovery.system": "系统提示更新 {value}",
+  "settings.discovery.tools": "工具更新 {value}",
+  "settings.discovery.auth": "密钥无效或无权访问。请检查密钥与账户权限。",
+  "settings.discovery.missing": "未找到模型列表接口，请检查地址或手动添加。",
+  "settings.discovery.rate": "请求过于频繁，请稍后刷新。",
+  "settings.discovery.server": "DeepSeek 服务暂不可用，请稍后刷新。",
+  "settings.discovery.network": "连接失败。请检查网络和代理后刷新。",
+  "settings.discovery.timeout": "查询超时。请检查网络后刷新。",
+  "settings.discovery.cancelled": "查询已取消，可重新刷新。",
+  "settings.discovery.invalid": "返回的模型列表无效或过大。请稍后刷新或手动添加。",
+  "settings.discovery.busy": "正在处理其他模型请求，请稍后刷新。",
+  "settings.discovery.unavailable": "当前环境暂不支持模型发现。请检查连接或手动添加。",
+  "settings.discovery.stale": "以下是上次结果，刷新成功后可添加。",
+  "settings.discovery.save": "部分模型未保存。已添加项将保留，请检查配置后重试剩余项。",
+};
+
+export const discoveryEn = {
+  "settings.discovery.fetch": "Get models",
+  "settings.discovery.destination":
+    "Queries api.deepseek.com with the current key. Does not test chat.",
+  "settings.discovery.title": "Available DeepSeek models",
+  "settings.discovery.description":
+    "Only checked models will be added. Existing settings stay unchanged. Edit unverified models manually if needed.",
+  "settings.discovery.origin":
+    "The host changed. Enter a new key for this host or restore the original address. Changes not saved.",
+  "settings.discovery.headers":
+    "The original host has custom headers. For safety, create a separate provider. Changes not saved.",
+  "settings.discovery.key": "Enter a valid DeepSeek API key.",
+  "settings.discovery.unsupported":
+    "Discovery requires the official DeepSeek Messages endpoint. Add gateway models manually.",
+  "settings.discovery.selectAll": "Select all available",
+  "settings.discovery.clear": "Clear selection",
+  "settings.discovery.added": "Added",
+  "settings.discovery.add": "Add selected ({count})",
+  "settings.discovery.loading": "Getting models…",
+  "settings.discovery.saving": "Saving selected models…",
+  "settings.discovery.empty":
+    "No models were returned. Check account access or add a model manually.",
+  "settings.discovery.unknown": "Messages support unknown; check settings",
+  "settings.discovery.incompatible": "Messages or text input/output is not supported",
+  "settings.discovery.context": "Context {value}",
+  "settings.discovery.output": "Output limit {value}",
+  "settings.discovery.textIn": "Text input",
+  "settings.discovery.imageIn": "Image input",
+  "settings.discovery.textOut": "Text output",
+  "settings.discovery.effort": "Effort {value}",
+  "settings.discovery.defaultLevel": "Default effort {value}",
+  "settings.discovery.system": "System updates: {value}",
+  "settings.discovery.tools": "Tool updates: {value}",
+  "settings.discovery.auth": "Access denied. Check your key and account permissions.",
+  "settings.discovery.missing":
+    "Model endpoint not found. Check the address or add models manually.",
+  "settings.discovery.rate": "Rate limit reached. Refresh later.",
+  "settings.discovery.server": "DeepSeek is temporarily unavailable. Refresh later.",
+  "settings.discovery.network": "Connection failed. Check the network and proxy, then refresh.",
+  "settings.discovery.timeout": "The request timed out. Check the network and refresh.",
+  "settings.discovery.cancelled": "Request cancelled. Refresh to try again.",
+  "settings.discovery.invalid":
+    "The model list was invalid or too large. Refresh later or add models manually.",
+  "settings.discovery.busy": "Too many requests in progress. Refresh later.",
+  "settings.discovery.unavailable":
+    "Discovery is unavailable in this environment. Check the connection or add models manually.",
+  "settings.discovery.stale": "Previous results shown. Refresh successfully before adding.",
+  "settings.discovery.save":
+    "Some models could not be saved. Added models are kept. Check settings and retry the remaining items.",
+};

@@ -17,7 +17,13 @@ import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { Switch } from "@/components/ui/switch.js";
 import { ControlHintTooltip } from "@/ControlHintTooltip.js";
 import { isImeComposingKeyEvent } from "@/lib/imeComposition.js";
-import { resolvePendingProviderDraftSave, type ProviderDraftValues } from "./ProviderDraftSave.js";
+import {
+  connectionOrigin,
+  deepSeekConnectionBlock,
+  resolvePendingProviderDraftSave,
+  type ProviderDraftValues,
+} from "./ProviderDraftSave.js";
+import { ModelDiscovery } from "./discovery/index.js";
 import {
   ProviderApiKeySection,
   ProviderCardHeader,
@@ -263,6 +269,9 @@ export function InlineEditableProviderCard({
     syncField("apiFormat", resolvedApiFormat, setApiFormat);
     syncField("baseUrlValue", resolvedBaseUrl, setBaseUrlValue);
     syncField("apiKeyValue", resolvedApiKey, setApiKeyValue);
+    if (!dirtyProviderFieldsRef.current.has("apiKeyValue")) {
+      draftRef.current.keyOrigin = connectionOrigin(resolvedBaseUrl);
+    }
   }, [provider]);
 
   const markDraftDirty = useCallback((field: keyof ProviderDraftValues) => {
@@ -516,6 +525,7 @@ export function InlineEditableProviderCard({
   const handleApiKeyValueChange = useCallback(
     (value: string) => {
       markDraftDirty("apiKeyValue");
+      draftRef.current.keyOrigin = connectionOrigin(draftRef.current.baseUrlValue);
       draftRef.current.apiKeyValue = value;
       setApiKeyValue(value);
       scheduleIdleDraftSave();
@@ -623,10 +633,19 @@ export function InlineEditableProviderCard({
       // 连接测试曾把 Renderer 模型快照交给外层重新保存，绕过了模型草稿的
       // revision 边界。现在只 flush 本卡片唯一的 Provider 草稿；Service 会等待同一 Provider
       // 操作队列和 Registry 刷新完成，再按正式 providerId/modelId 创建 Model。
+      const blocked = deepSeekConnectionBlock(provider, draftRef.current);
+      if (blocked) {
+        return {
+          success: false,
+          error: {
+            message: intl.formatMessage({ id: `settings.discovery.${blocked}` }),
+          },
+        };
+      }
       await commitPendingDraft("connectivity-test");
       return onTestModel(provider.providerId, model);
     },
-    [commitPendingDraft, onTestModel, provider.providerId],
+    [commitPendingDraft, intl, onTestModel, provider],
   );
 
   const handleModelCommit = useCallback(
@@ -835,6 +854,29 @@ export function InlineEditableProviderCard({
             onApiKeyCompositionStart={handleTechnicalInputCompositionStart}
             onApiKeyCompositionEnd={handleTechnicalInputCompositionEnd}
             onToggleApiKeyVisibility={() => setApiKeyVisible((value) => !value)}
+          />
+        ) : null}
+
+        {provider.templateId === "deepseek" &&
+        provider.config.group === "standard-personal" &&
+        provider.config.access?.type === "api-key" &&
+        onAddPersonalModel ? (
+          <ModelDiscovery
+            draft={{
+              providerId: provider.providerId,
+              baseUrl: baseUrlValue,
+              apiFormat,
+              apiKey: apiKeyValue,
+            }}
+            blocked={deepSeekConnectionBlock(provider, {
+              baseUrlValue,
+              apiKeyValue,
+              keyOrigin: draftRef.current.keyOrigin,
+            })}
+            existingIds={provider.models.map((model) => model.modelId)}
+            onAdd={(modelId, config) =>
+              onAddPersonalModel(provider.providerId, modelId, config, true)
+            }
           />
         ) : null}
 

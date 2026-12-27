@@ -1,3 +1,4 @@
+import { discoveryEn, discoveryZh } from "./discoveryMessages.js";
 import type { Locale } from "@zcode/shared";
 import zhCN from "./locales/zh-CN.js";
 import enUS from "./locales/en-US.js";
@@ -16,14 +17,14 @@ import trTR from "./locales/tr-TR.js";
  * 避免界面直接露出 key；中文表是完整的，不需要合并。
  */
 export const LOCALE_MESSAGES: Record<Locale, Record<string, string>> = {
-  "zh-CN": zhCN,
-  "en-US": enUS,
-  "ja-JP": { ...enUS, ...jaJP },
-  "ko-KR": { ...enUS, ...koKR },
-  "es-ES": { ...enUS, ...esES },
-  "pt-BR": { ...enUS, ...ptBR },
-  "ru-RU": { ...enUS, ...ruRU },
-  "id-ID": { ...enUS, ...idID },
-  "hi-IN": { ...enUS, ...hiIN },
-  "tr-TR": { ...enUS, ...trTR },
+  "zh-CN": { ...zhCN, ...discoveryZh },
+  "en-US": { ...enUS, ...discoveryEn },
+  "ja-JP": { ...enUS, ...discoveryEn, ...jaJP },
+  "ko-KR": { ...enUS, ...discoveryEn, ...koKR },
+  "es-ES": { ...enUS, ...discoveryEn, ...esES },
+  "pt-BR": { ...enUS, ...discoveryEn, ...ptBR },
+  "ru-RU": { ...enUS, ...discoveryEn, ...ruRU },
+  "id-ID": { ...enUS, ...discoveryEn, ...idID },
+  "hi-IN": { ...enUS, ...discoveryEn, ...hiIN },
+  "tr-TR": { ...enUS, ...discoveryEn, ...trTR },
 };

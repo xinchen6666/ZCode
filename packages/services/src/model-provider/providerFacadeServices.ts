@@ -1,3 +1,4 @@
+import type { ModelDiscoveryContract } from "./discovery/contract.js";
 import type { Event } from "@zcode/rpc";
 import { ServiceChannels } from "@zcode/shared";
 import {
@@ -27,7 +28,7 @@ export type {
   ProviderSettingsView,
 } from "@zcode/provider";
 
-export interface IProviderSettingsService {
+export interface IProviderSettingsService extends Partial<ModelDiscoveryContract> {
   readonly onDidChange: Event<ProviderSettingsView>;
   getView(): Promise<ProviderSettingsView>;
   refresh(reason: string): Promise<ProviderSettingsView>;
@@ -110,8 +111,13 @@ export function createProviderSettingsService(
   facade: ProviderSettingsFacade,
   ensureReady: () => Promise<void> = async () => {},
   testConnectivity?: ProviderSettingsConnectivityTester,
+  discovery?: ModelDiscoveryContract,
 ): IProviderSettingsService {
   return {
+    // 只导出 RPC 契约，不能把 Host 本地 dispose 也暴露给 attachment。
+    discoverModels: async (input) =>
+      discovery ? discovery.discoverModels(input) : { ok: false, code: "unavailable" },
+    cancelModelDiscovery: async (requestId) => discovery?.cancelModelDiscovery(requestId),
     onDidChange: toEvent((listener) => facade.onDidChange(listener)),
     getView: async () => {
       await ensureReady();

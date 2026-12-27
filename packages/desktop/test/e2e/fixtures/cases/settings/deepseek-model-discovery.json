@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "caseName": "deepseek-model-discovery",
+  "spec": "./test/e2e/settings/providers/deepseek-model-discovery.test.ts",
+  "providerRequestPolicy": "none",
+  "noProviderRequests": true,
+  "providerFixtures": [],
+  "fileFixtures": [
+    {
+      "kind": "app-data-seed",
+      "path": "provider_config.json",
+      "purpose": "R4：从隔离数据加载 DeepSeek 网关，验证换源凭据保护和手动添加入口；不调用模型。"
+    }
+  ],
+  "requests": []
+}

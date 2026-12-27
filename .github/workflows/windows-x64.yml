@@ -1,0 +1,116 @@
+name: Windows x64 · DeepSeek verification
+
+on:
+  # 首次验证时默认分支还没有工作流，限制到本仓库的 M1 分支，无需合并。
+  push:
+    branches: [feature/model-discovery]
+  workflow_dispatch:
+    inputs:
+      electron_e2e:
+        description: Run the isolated Electron provider scenario (replay only)
+        type: boolean
+        default: false
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-verify-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    if: >-
+      github.repository_id == '1512711852' && github.repository_owner_id == '316807651' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event_name == 'push' && github.ref == 'refs/heads/feature/model-discovery' && !github.event.deleted) ||
+       (github.event_name == 'pull_request' && github.event.pull_request.head.repo.id == 1512711852))
+    runs-on: windows-2022
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      ARCHITECTURE_BASE: 82a618d43999f50b22115cfba5d602ec2c6b9e8b
+      HUSKY: '0'
+      NODE_OPTIONS: --max-old-space-size=8192
+      ZCODE_ENV: production
+      ZCODE_AUTO_UPDATE: '0'
+      ZCODE_ENABLE_WINDOWS_SIGN: '0'
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      NATIVE_SEARCH_TOOLS_ARTIFACT_SOURCE: repository
+      ELECTRON_MIRROR: https://github.com/electron/electron/releases/download/
+      npm_config_msvs_version: '2022'
+    steps:
+      - name: Set Windows checkout options
+        run: |
+          git config --global core.longpaths true
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24.14.0'
+          package-manager-cache: false
+      - name: Verify source and pin package manager
+        run: |
+          if ((git rev-parse HEAD) -ne $env:GITHUB_SHA) { throw 'Checkout does not match the event commit' }
+          git merge-base --is-ancestor $env:ARCHITECTURE_BASE HEAD
+          if ($LASTEXITCODE) { throw 'Review the source baseline before running this job' }
+          node scripts/check-workspace-freshness.mjs --no-fetch
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm install --global pnpm@10.33.2 --no-audit --no-fund
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ((pnpm --version) -ne '10.33.2') { throw 'Unexpected pnpm version' }
+          if ((node --version) -ne 'v24.14.0') { throw 'Unexpected Node version' }
+      - name: Install locked workspace
+        run: pnpm install --frozen-lockfile --child-concurrency=1
+      - name: Verify workflow guardrails
+        run: node --test scripts/redbox/check-workflow.test.mjs
+      - name: Check module boundaries against the upstream baseline
+        run: pnpm run architecture:check --changed
+      - name: Prepare native tools with Windows PowerShell 5.1 modules
+        run: |
+          $env:PSModulePath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\Modules"
+          powershell.exe -NoProfile -NonInteractive -Command "(Get-Command Expand-Archive -ErrorAction Stop).Module.Path"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          pnpm run prepare:desktop-runtime
+      - name: Build workspace dependencies for desktop
+        run: pnpm -r --workspace-concurrency=2 --filter '@zcode/desktop...' --filter '!@zcode/desktop' run build
+      - name: Build desktop for validation only
+        run: pnpm --dir packages/desktop run build:no-runtime-assets
+      - name: Check types including Electron scenarios
+        run: pnpm run typecheck
+      - name: Lint workspace and check React hooks
+        run: pnpm run lint
+      - name: Check discovery transport with synthetic data
+        run: pnpm exec tsx scripts/redbox/discovery-smoke.ts
+      - name: Verify persistence and selection after Host restart
+        run: pnpm exec tsx scripts/redbox/discovery-restart.ts
+      - name: Check browser interactions without an external model service
+        timeout-minutes: 8
+        run: |
+          $env:CHROME_EXECUTABLE_PATH = Join-Path $env:ProgramFiles 'Google\Chrome\Application\chrome.exe'
+          if (!(Test-Path -LiteralPath $env:CHROME_EXECUTABLE_PATH -PathType Leaf)) { throw 'Chrome not found' }
+          node --test --test-timeout=240000 packages/ui/test/browser/deepseek-discovery.test.mjs
+      - name: Isolated Electron acceptance (never distribute this build)
+        if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.electron_e2e)
+        env:
+          E2E_PROVIDER_HTTP_MODE: replay
+          ZCODE_E2E_SPEC: ./test/e2e/settings/providers/deepseek-model-discovery.test.ts
+        run: pnpm --dir packages/desktop run test:e2e:serial --spec ./test/e2e/settings/providers/deepseek-model-discovery.test.ts
+      - name: Record verification scope
+        if: always()
+        env:
+          RESULT: ${{ job.status }}
+          ELECTRON_CHECK: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.electron_e2e) }}
+        run: |
+          "### Windows x64 verification: $env:RESULT" >> $env:GITHUB_STEP_SUMMARY
+          "Repository: $env:GITHUB_REPOSITORY / event commit: $env:GITHUB_SHA" >> $env:GITHUB_STEP_SUMMARY
+          "Upstream baseline: $env:ARCHITECTURE_BASE" >> $env:GITHUB_STEP_SUMMARY
+          "Electron requested: $env:ELECTRON_CHECK. No real chat, signing, package upload or release." >> $env:GITHUB_STEP_SUMMARY
