@@ -119,6 +119,11 @@ test("I04: every unskipped M1+M2 gate and the actual replay must pass before han
   assert.equal(gate.if, manual);
   assert.equal(verify.outputs.verified_sha, "${{ steps.verified.outputs.sha }}");
   assert.ok(steps.indexOf(replay) < steps.indexOf(gate));
+  const cliChecks = [
+    "pnpm --filter zcode-cli --fail-if-no-match run typecheck",
+    "pnpm --dir apps/zcode-cli lint",
+    "pnpm --filter @zcode/bootstrap exec vitest run tests/storage-worker-isolation.test.ts",
+  ];
   const checks = [
     "check-workflow.test.mjs",
     "candidate-artifacts.test.mjs",
@@ -127,9 +132,7 @@ test("I04: every unskipped M1+M2 gate and the actual replay must pass before han
     "identity-smoke.mjs",
     "architecture:check --changed",
     "run build",
-    "pnpm --dir apps/zcode-cli typecheck",
-    "pnpm --dir apps/zcode-cli lint",
-    "pnpm --filter @zcode/bootstrap exec vitest run tests/storage-worker-isolation.test.ts",
+    ...cliChecks,
     "storage-restart.ts",
     "build:no-runtime-assets",
     "pnpm run typecheck",
@@ -153,7 +156,11 @@ test("I04: every unskipped M1+M2 gate and the actual replay must pass before han
   );
   const cli = steps.find((step) => step.id === "cli");
   assert.ok(steps.indexOf(cli) > steps.findIndex((step) => step.id === "dependencies"));
-  assert.equal(cli.run.match(/if \(\$LASTEXITCODE\) \{ exit \$LASTEXITCODE \}/g)?.length, 3);
+  // 不能仅包含命令片段：dry-run、缺少选择目标或漏掉任一步退出码都不是成功验收。
+  assert.deepEqual(
+    cli.run.trim().split("\n"),
+    cliChecks.flatMap((command) => [command, "if ($LASTEXITCODE) { exit $LASTEXITCODE }"]),
+  );
   const browser = steps.find((step) => step.id === "browser");
   assert.match(
     browser.run,
