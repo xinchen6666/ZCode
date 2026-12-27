@@ -65,12 +65,17 @@ for (const flavor of ["production", "preview", "redbox"]) {
       },
       optimizeDeps: {
         entries: [],
+        // 内联入口无法预扫描。提前处理 Input、Button 和 cn 的依赖，避免冷启动时
+        // Vite 在首个页面加载中途重新优化并触发重载，导致控件没有挂载。
         include: [
           "react",
           "react-dom/client",
           "react/jsx-runtime",
+          "class-variance-authority",
+          "clsx",
           "lucide-react",
           "radix-ui",
+          "tailwind-merge",
           "zod",
         ],
       },
