@@ -1,8 +1,28 @@
 import type { ElectronReleaseChannel, Locale } from "./protocol.js";
 
-/** Local Redbox preview only. It never grants download or installation capabilities. */
+export type RedboxDownloadError =
+  | "offline"
+  | "timeout"
+  | "rate"
+  | "verification"
+  | "storage"
+  | "busy"
+  | "unavailable"
+  | "stale";
+
+export type RedboxDownloadState =
+  | {
+      readonly kind: "downloading";
+      readonly requestId: string;
+      readonly received: number;
+      readonly bytesPerSecond: number;
+    }
+  | { readonly kind: "failed"; readonly code: RedboxDownloadError }
+  | { readonly kind: "cancelled" | "downloaded" };
+
+/** Renderer sees metadata and opaque identifiers, never a URL, local path or installation capability. */
 export type RedboxUpdatePreview = {
-  readonly mode: "simulation";
+  readonly mode: "simulation" | "github";
   readonly currentVersion: string;
   readonly lastCheckedAt: number | null;
 } & (
@@ -13,10 +33,22 @@ export type RedboxUpdatePreview = {
       readonly appVersion: string;
       readonly size: number;
       readonly sourceCommit: string;
+      readonly offerId?: string;
+      readonly notes?: string;
+      readonly publishedAt?: string;
+      readonly download?: RedboxDownloadState;
     }
   | {
       readonly kind: "error";
-      readonly code: "offline" | "timeout" | "rate" | "verification" | "unavailable" | "busy";
+      readonly code:
+        | "offline"
+        | "timeout"
+        | "rate"
+        | "verification"
+        | "unavailable"
+        | "busy"
+        | "untrusted"
+        | "stale";
     }
 );
 
@@ -24,6 +56,7 @@ export interface RedboxUpdatePort {
   read(): Promise<RedboxUpdatePreview>;
   check(requestId: string): Promise<RedboxUpdatePreview>;
   cancel(requestId: string): Promise<void>;
+  download?(requestId: string, offerId: string): Promise<RedboxUpdatePreview>;
 }
 
 export interface PostUpdateReleaseNotesPayload {

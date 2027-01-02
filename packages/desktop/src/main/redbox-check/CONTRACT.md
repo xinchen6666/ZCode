@@ -1,4 +1,10 @@
-# Redbox manual check — simulation only
+# Redbox manual check and verified staging
+
+R2-C: On Windows x64 Redbox only, Main supplies the GitHub transport, application userData directory and built-in public trust policy. Opening settings reads only a per-WebContents snapshot. An explicit check authorizes metadata GET requests to the pinned repository, never a download. R2-A is the only release gate. Until production keys are provisioned, no offer may be downloaded. No live fallback to the simulator, official service, unsigned assets or caller keys.
+
+Only Main retains the verified offer and file metadata. A second explicit command with a fresh request UUID and the current window’s short-lived offer UUID can request one download across the application. `read` provides progress while active. Starting a recheck revokes an old grant even on cancellation. Grants expire in 15 minutes; downloads are limited to 15 minutes total and 30 seconds without progress. The metadata source has a 20-second budget inside a 30-second session deadline. On cancellation, timeout, window loss or shutdown, abort the source and wait for the partial file to be cleaned up before freeing the download slot. No raw redirects, paths, signatures, untrusted diagnostics or executable actions cross the bridge. Successful staging is not installation. See [R2-C](../../../../../docs/specs/redbox-trusted-update.md).
+
+## R2-B isolated simulation (test composition only)
 
 Each eligible desktop WebContents owns one `createRedboxPreviewSession(build)`. The Main IPC adapter, not the Renderer, supplies the local build. `read` only returns the last settled snapshot. An explicit `check` starts one cancellable operation with a 5-second deadline. A simultaneous check returns `busy` without changing history. Each finished check (including a failure or timeout) replaces the window's in-memory snapshot and timestamp. A matching `cancel` aborts pending work and resolves `cancelled` without writing a result. `dispose` cancels pending work and clears history. Late replies are ignored by operation identity, even when a request ID is reused. Nothing persists across window lifetimes.
 

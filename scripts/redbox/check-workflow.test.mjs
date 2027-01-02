@@ -183,7 +183,14 @@ test("I04: verify both M3 cases on pushes and require all gates before handing o
     cli.run.trim().split("\n"),
     cliChecks.flatMap((command) => [command, "if ($LASTEXITCODE) { exit $LASTEXITCODE }"]),
   );
-  const previewCommands = ["identity-smoke", "update-preview-smoke", "update-bridge-smoke"];
+  const previewCommands = [
+    "identity-smoke",
+    "update-preview-smoke",
+    "update-bridge-smoke",
+    "update-github-smoke",
+    "update-staging-smoke",
+    "update-release-smoke",
+  ];
   assert.deepEqual(
     steps
       .find((step) => step.id === "compatibility")

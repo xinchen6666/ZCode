@@ -304,6 +304,8 @@ const redboxUpdate: RedboxUpdatePort | undefined =
         read: () => ipcRenderer.invoke(PlatformChannels.ReadRedboxUpdate),
         check: (id) => ipcRenderer.invoke(PlatformChannels.CheckRedboxUpdate, id),
         cancel: (id) => ipcRenderer.invoke(PlatformChannels.CancelRedboxUpdate, id),
+        download: (requestId, offerId) =>
+          ipcRenderer.invoke(PlatformChannels.DownloadRedboxUpdate, { requestId, offerId }),
       }
     : undefined;
 

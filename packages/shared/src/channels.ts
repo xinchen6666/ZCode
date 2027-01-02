@@ -528,7 +528,8 @@ export const PlatformChannels = {
   UpdateCheckResult: "zcode:update-check-result",
   /** Main → Renderer：自动更新持续状态变化（菜单 UI 用） */
   UpdateStateChanged: "zcode:update-state-changed",
-  /** Redbox 模拟检查独立于官方更新器；没有下载、安装或设置源的命令。 */
+  /** Redbox 检查及手动缓存独立于官方更新器，没有安装、路径或设置源的命令。 */
+  DownloadRedboxUpdate: "zcode:redbox-update-download",
   ReadRedboxUpdate: "zcode:redbox-update-read",
   CheckRedboxUpdate: "zcode:redbox-update-check",
   CancelRedboxUpdate: "zcode:redbox-update-cancel",
@@ -1413,6 +1414,10 @@ export interface PlatformChannelMap {
   [PlatformChannels.UpdateStateChanged]: {
     request: UpdateStatePayload;
     response: void;
+  };
+  [PlatformChannels.DownloadRedboxUpdate]: {
+    request: { requestId: string; offerId: string };
+    response: import("./update.js").RedboxUpdatePreview;
   };
   [PlatformChannels.ReadRedboxUpdate]: {
     request: void;

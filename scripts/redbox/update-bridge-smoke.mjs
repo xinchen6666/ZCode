@@ -24,7 +24,8 @@ const hooks = registerHooks({
     return next(id, context);
   },
 });
-const { registerRedboxPreviewIpc } = await import(new URL("ipc.ts", root).href);
+const { registerRedboxUpdateIpc } = await import(new URL("ipc.ts", root).href);
+const { createRedboxPreviewSession } = await import(new URL("index.ts", root).href);
 hooks.deregister();
 const build = {
   ...collectBuildMetadata({
@@ -56,12 +57,14 @@ for (const patch of [
   { arch: "arm64" },
   { platform: "linux" },
 ]) {
-  registerRedboxPreviewIpc(ipc, { ...build, ...patch }, windows);
+  registerRedboxUpdateIpc(ipc, { ...build, ...patch }, windows, createRedboxPreviewSession);
   assert.equal(handlers.size, 0);
 }
-registerRedboxPreviewIpc(ipc, build, windows);
+const stop = registerRedboxUpdateIpc(ipc, build, windows, createRedboxPreviewSession);
 const { ReadRedboxUpdate: read, CheckRedboxUpdate: check, CancelRedboxUpdate: cancel } = channels;
-assert.deepEqual(new Set(handlers.keys()), new Set([read, check, cancel]));
+const download = channels.DownloadRedboxUpdate;
+assert.equal(typeof download, "string");
+assert.deepEqual(new Set(handlers.keys()), new Set([read, check, cancel, download]));
 const eventFor = ({ webContents }) => ({ sender: webContents, senderFrame: webContents.mainFrame });
 const invoke = async (channel, owner, ...args) => handlers.get(channel)(eventFor(owner), ...args);
 const id = randomUUID();
@@ -69,6 +72,7 @@ for (const [channel, args] of [
   [read, []],
   [check, [id]],
   [cancel, [id]],
+  [download, [{ requestId: id, offerId: randomUUID() }]],
 ]) {
   await assert.rejects(invoke(channel, windowStub(), ...args));
   await assert.rejects(async () =>
@@ -87,6 +91,20 @@ for (const malformed of [
   await assert.rejects(invoke(cancel, first, ...malformed));
 }
 await assert.rejects(invoke(read, first, "extra"));
+const token = { requestId: randomUUID(), offerId: randomUUID() };
+for (const data of [
+  null,
+  {},
+  "url",
+  [token],
+  { ...token, url: "https://ignored.invalid" },
+  { ...token, offerId: "../zip" },
+  { ...token, requestId: "?" },
+]) {
+  await assert.rejects(invoke(download, first, data));
+}
+await assert.rejects(invoke(download, first, token, "extra"));
+await assert.rejects(invoke(download, first, token)); // simulation has no download capability
 assert.equal((await invoke(read, first)).kind, "idle");
 assert.equal((await invoke(read, second)).lastCheckedAt, null);
 const a = invoke(check, first, id);
@@ -109,16 +127,53 @@ second.webContents.emit("render-process-gone");
 assert.equal(second.webContents.listenerCount("destroyed"), 0);
 assert.equal((await invoke(read, second)).kind, "idle");
 second.webContents.emit("destroyed");
+await stop();
+await assert.rejects(invoke(read, first));
+handlers.clear();
+// 传递两个标识，不透传路径、地址或额外属性；模拟可下载端口也必须执行窗口隔离。
+let admitted = 0;
+const shutdown = registerRedboxUpdateIpc(ipc, build, windows, () => ({
+  ...createRedboxPreviewSession(build),
+  async download(requestId, offerId) {
+    assert.equal(requestId, token.requestId);
+    assert.equal(offerId, token.offerId);
+    admitted++;
+    return {
+      mode: "github",
+      currentVersion: build.productVersion,
+      kind: "error",
+      code: "unavailable",
+      lastCheckedAt: null,
+    };
+  },
+}));
+await assert.rejects(invoke(download, first, { ...token, path: "override" }));
+await assert.rejects(invoke(download, second, token, "extra"));
+assert.equal(admitted, 0);
+await invoke(download, first, token);
+assert.equal(admitted, 1);
+await shutdown();
+assert.equal(first.webContents.listenerCount("destroyed"), 0);
 
 // Exercise wiring contracts separate from the simulated Main session; don't claim a real desktop run.
 const source = (file) => readFile(new URL(`../../packages/${file}`, import.meta.url), "utf8");
 const main = await source("desktop/src/main/index.ts");
 assert.match(
   main,
-  /registerRedboxPreviewIpc\(\s*ipcMain,[\s\S]*?productVersion: ZCODE_PRODUCT_VERSION,[\s\S]*?getMainApplicationWindows/,
+  /registerRedboxUpdateIpc\(\s*ipcMain,[\s\S]*?productVersion: ZCODE_PRODUCT_VERSION,[\s\S]*?getMainApplicationWindows/,
 );
+assert.match(main, /createRedboxReleaseClient\(/);
+assert.match(main, /fetch: updateTransport\.fetchDiscovery\b/);
+assert.doesNotMatch(main, /fetch: updateTransport\.fetch\b/);
+assert.match(main, /disposeRedboxUpdates\?\.\(\)/);
+assert.doesNotMatch(main, /createRedboxPreviewSession|simulationKey/);
 const preload = await source("desktop/src/preload/index.ts");
-for (const name of ["ReadRedboxUpdate", "CheckRedboxUpdate", "CancelRedboxUpdate"]) {
+for (const name of [
+  "ReadRedboxUpdate",
+  "CheckRedboxUpdate",
+  "CancelRedboxUpdate",
+  "DownloadRedboxUpdate",
+]) {
   assert.match(preload, new RegExp(`ipcRenderer\\.invoke\\(PlatformChannels\\.${name}\\b`));
 }
 assert.match(

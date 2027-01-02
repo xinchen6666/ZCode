@@ -757,22 +757,28 @@ nodes:
 
   - id: "capability.redbox-trusted-update"
     kind: "capability"
-    label: "Redbox offline verification and simulated manual update check"
-    aliases: ["个人版可信更新", "更新清单验签", "Redbox signed manifest", "检查更新", "模拟更新"]
+    label: "Redbox trusted GitHub release checks and verified staging"
+    aliases: ["个人版可信更新", "更新清单验签", "Redbox signed manifest", "检查更新", "模拟更新", "安全下载", "GitHub Releases"]
     docs: ["docs/specs/redbox-trusted-update.md"]
     codeSeeds:
       - symbol: "RedboxUpdateSetting"
         file: "packages/ui/src/settings/redbox-update/index.tsx"
-      - symbol: "registerRedboxPreviewIpc"
+      - symbol: "registerRedboxUpdateIpc"
         file: "packages/desktop/src/main/redbox-check/ipc.ts"
-      - symbol: "createRedboxPreviewSession"
+      - symbol: "createGitHubReleaseSource"
+        file: "packages/desktop/src/main/redbox-check/github.ts"
+      - symbol: "stageRedboxPackage"
+        file: "packages/desktop/src/main/redbox-check/staging.ts"
+      - symbol: "createReleaseSession"
+        file: "packages/desktop/src/main/redbox-check/release.ts"
+      - symbol: "createRedboxReleaseClient"
         file: "packages/desktop/src/main/redbox-check/index.ts"
       - symbol: "createRedboxUpdateVerifier"
         file: "packages/desktop/src/main/redbox-update/index.ts"
       - symbol: "isStableRedboxVersion"
         file: "packages/desktop/scripts/desktop-product-identity.mjs"
     invariants:
-      - "Only locally trusted keys can admit a signed stable Windows x64 ZIP. No URL, background checks, installation or official fallback."
+      - "Only pinned release keys admit a signed stable Windows x64 ZIP. No renderer URLs, automatic checks, test trust, installation or official fallback."
       - "Manifest admission and payload integrity are separate. Neither permits installation."
 
   - id: "capability.deepseek-model-discovery"
@@ -5712,9 +5718,9 @@ nodes:
 edges:
   - from: "capability.redbox-trusted-update"
     to: "surface.desktop-update-preferences"
-    type: "previews-simulated-update-in"
+    type: "offers-manual-release-check-in"
     rank: "must-inspect"
-    condition: "Local Windows x64 Redbox main windows only. Search and mount never start a check. An explicit check returns only simulation data; no download or installation."
+    condition: "Local Windows x64 Redbox only. Check and download are separate user actions. Main retains the signed offer, per-window progress and a shared single-writer lock. No installation."
   - from: "capability.redbox-trusted-update"
     to: "capability.redbox-product-identity"
     type: "validates-release-for"

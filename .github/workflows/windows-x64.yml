@@ -116,6 +116,12 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node scripts/redbox/update-bridge-smoke.mjs
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node scripts/redbox/update-github-smoke.mjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node scripts/redbox/update-staging-smoke.mjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node scripts/redbox/update-release-smoke.mjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Check module boundaries against the upstream baseline
         id: architecture
         run: pnpm run architecture:check --changed

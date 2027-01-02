@@ -71,6 +71,7 @@ import { join, resolve } from "node:path";
 import { homedir, hostname } from "node:os";
 import {
   createCredentialService,
+  createHostApiNetworkTransport,
   createSettingService,
   createTelemetryCore,
   createTelemetryMarketingParamsLoader,
@@ -270,7 +271,8 @@ import {
 import { createWebRemoteControlSharedHostAttachments } from "./webRemoteControlSharedHostAttachments.js";
 import { createDesktopHelpConfigReader } from "./desktopHelpConfig.js";
 import { registerPlatformIpcHandlers } from "./desktopMainIpcPlatform.js";
-import { registerRedboxPreviewIpc } from "./redbox-check/ipc.js";
+import { registerRedboxUpdateIpc } from "./redbox-check/ipc.js";
+import { createRedboxReleaseClient } from "./redbox-check/index.js";
 import { createExecutableFileOpenConfirmer } from "@desktop/main/file-open-apps/index.js";
 import { registerAppControlNavigationIpc } from "#src/app-control-navigation/main.js";
 import {
@@ -1193,6 +1195,7 @@ const rendererActionTraceBroker = createRendererActionTraceBroker({
   logger,
 });
 let disposeRendererActionTraceIpc: (() => void) | undefined;
+let disposeRedboxUpdates: (() => Promise<void>) | undefined;
 const armsUserIdentitySync = createArmsUserIdentitySync({
   deviceMid,
   setUser: (user) => armsRum.setConfig("user", user),
@@ -1595,6 +1598,7 @@ async function prepareAppQuit(reason: string, kind: AppShutdownKind = "normal"):
 
   appQuitPreparationInFlight = Promise.all([
     preinstalledToolsToDispose?.dispose(),
+    disposeRedboxUpdates?.(),
     // 退出屏障结束后再启动窗口尺寸写入，可能在 app.exit 前留下 setting.json.lock。
     // 尺寸已在 resize 防抖或最大化状态变化时保存，退出屏障不再创建新的尺寸写入。
     // 修复原因：Main 过去不会等待仍在发送的 /event/report，正常退出也会直接丢事件。
@@ -2910,9 +2914,17 @@ app.whenReady().then(async () => {
   const confirmExecutableFileOpen = createExecutableFileOpenConfirmer(
     () => currentApplicationLocale,
   );
-  // 个人版只接入手动模拟检查，不共享官方 updater 的状态、凭据或安装入口。
+  // 专用传输只复用设置中的代理和 CA。启动时不发请求，不使用账号或模型认证。
   if (ZCODE_PRODUCT_FLAVOR === "redbox" && process.platform === "win32" && process.arch === "x64") {
-    registerRedboxPreviewIpc(
+    const updateTransport = createHostApiNetworkTransport(async () => {
+      const settings = await mainSettingService.get();
+      return {
+        httpProxy: settings.httpProxy,
+        noProxy: settings.httpProxyNoProxy,
+        caCertPath: settings.httpProxyCaCertPath,
+      };
+    });
+    const stopUpdates = registerRedboxUpdateIpc(
       ipcMain,
       {
         productFlavor: ZCODE_PRODUCT_FLAVOR,
@@ -2924,7 +2936,17 @@ app.whenReady().then(async () => {
         arch: process.arch,
       },
       getMainApplicationWindows,
+      createRedboxReleaseClient({
+        // 下载器与模型发现仅复用公网 DNS 策略，传输实例、连接池及请求头彼此独立。
+        fetch: updateTransport.fetchDiscovery,
+        userData: app.getPath("userData"),
+      }),
     );
+    disposeRedboxUpdates = async () => {
+      const stopped = stopUpdates();
+      updateTransport.dispose();
+      await stopped;
+    };
   }
   registerPlatformIpcHandlers({
     fetchHelpConfig: readHelpConfig,

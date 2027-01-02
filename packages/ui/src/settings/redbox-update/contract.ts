@@ -5,5 +5,5 @@ export interface RedboxUpdateSettingProps {
   readonly isWindowsDesktop: boolean;
 }
 
-export type SimulatedRelease = Extract<RedboxUpdatePreview, { kind: "available" }>;
+export type AvailableUpdate = Extract<RedboxUpdatePreview, { kind: "available" }>;
 export type PreviewError = Extract<RedboxUpdatePreview, { kind: "error" }>["code"];

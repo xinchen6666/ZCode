@@ -149,7 +149,12 @@ export interface ICredentialStore {
 }
 
 export * from "./test-ids-workflow.js";
-export type { RedboxUpdatePort, RedboxUpdatePreview } from "./update.js";
+export type {
+  RedboxUpdatePort,
+  RedboxUpdatePreview,
+  RedboxDownloadState,
+  RedboxDownloadError,
+} from "./update.js";
 export * from "./channels.js";
 export * from "./storage.js";
 export * from "./oauth.js";

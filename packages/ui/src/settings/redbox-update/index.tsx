@@ -1,12 +1,13 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useRef } from "react";
 import {
   ZCODE_PRODUCT_FLAVOR,
   ZCODE_PRODUCT_VERSION,
   type IPlatformService,
+  type RedboxDownloadState,
   type RedboxUpdatePort,
-  type RedboxUpdatePreview,
 } from "@zcode/shared";
 import { Button } from "@/components/ui/button.js";
+import { Progress } from "@/components/ui/progress.js";
 import {
   Dialog,
   DialogClose,
@@ -19,7 +20,8 @@ import {
 import { usePlatform } from "@/hooks/usePlatform.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { SettingsRow } from "@/settings/SettingsPageParts.js";
-import type { PreviewError, RedboxUpdateSettingProps, SimulatedRelease } from "./contract.js";
+import type { AvailableUpdate, RedboxUpdateSettingProps } from "./contract.js";
+import { canDownload, useRedboxUpdate } from "./useRedboxUpdate.js";
 
 export function hasRedboxUpdateSetting(
   isWindowsDesktop: boolean,
@@ -34,116 +36,112 @@ export function RedboxUpdateSetting({ isWindowsDesktop }: RedboxUpdateSettingPro
   return <UpdateRow platform={platform} port={platform.redboxUpdate} />;
 }
 
-interface View {
-  readonly scope: object;
-  readonly snapshot?: RedboxUpdatePreview;
-  readonly checking?: boolean;
-  readonly cancelled?: boolean;
-  readonly error?: PreviewError;
-  readonly open?: boolean;
+function useUpdateText() {
+  const { intl, locale } = useZCodeIntl();
+  const text = (name: string, values?: Record<string, string>) =>
+    intl.formatMessage({ id: `settings.redboxUpdate.${name}` }, values);
+  // 不把未知的 IPC 错误码拼成可见翻译键，异常文本和本地路径不能进入反馈。
+  const failureText = (prefix: "error" | "failure", code: string) => {
+    const label = text(`${prefix}.${code}`);
+    return label === `settings.redboxUpdate.${prefix}.${code}`
+      ? text(`${prefix}.unavailable`)
+      : label;
+  };
+  const bytes = (amount: number) => {
+    const count = Number.isFinite(amount) ? Math.max(amount, 0) : 0;
+    const index = count >= 1024 ** 2 ? 2 : count >= 1024 ? 1 : 0;
+    const value = (count / 1024 ** index).toLocaleString(locale, { maximumFractionDigits: 1 });
+    return `${value} ${["B", "KiB", "MiB"][index]}`;
+  };
+  const date = (value: number | string | null | undefined) => {
+    const timestamp = value == null ? null : new Date(value);
+    return timestamp && Number.isFinite(timestamp.getTime()) ? (
+      <time dateTime={timestamp.toISOString()}>
+        {timestamp.toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" })}
+      </time>
+    ) : null;
+  };
+  return { text, bytes, date, intl, failureText };
 }
 
-async function release(port: RedboxUpdatePort, requestId: string) {
-  try {
-    await port.cancel(requestId);
-  } catch {
-    // 旧窗口可能已销毁。UI 已先作废此代，不让取消异常或迟到结果回填新窗口。
+function TransferStatus({
+  state,
+  size,
+  cancelling,
+}: {
+  state: RedboxDownloadState;
+  size: number;
+  cancelling?: boolean;
+}) {
+  const { text, bytes, failureText } = useUpdateText();
+  if (state.kind === "failed") {
+    return (
+      <p role="alert" className="text-ui-sm text-destructive">
+        {failureText("failure", state.code)}
+      </p>
+    );
   }
-}
-
-function useUpdatePreview(platform: IPlatformService, port: RedboxUpdatePort) {
-  const scope = useMemo(() => ({ platform, port }), [platform, port]);
-  const [state, setState] = useState<View | null>(null);
-  const active = useRef<string | null>(null);
-  // 端口切换的首帧也不能露出上一窗口的版本、状态或已打开的弹窗。
-  const view = state?.scope === scope ? state : null;
-  useLayoutEffect(() => {
-    let disposed = false;
-    setState(null);
-    async function read() {
-      try {
-        const snapshot = await scope.port.read();
-        if (disposed) return;
-        if (snapshot.mode !== "simulation") throw new Error("Unexpected update mode");
-        setState({ scope, snapshot, error: snapshot.kind === "error" ? snapshot.code : undefined });
-      } catch {
-        if (!disposed) setState({ scope, error: "unavailable" });
-      }
-    }
-    void read();
-    return () => {
-      disposed = true;
-      const id = active.current;
-      active.current = null;
-      if (id) void release(scope.port, id);
-    };
-  }, [scope]);
-
-  async function check() {
-    if (!view || view.checking || active.current) return;
-    const id = crypto.randomUUID();
-    active.current = id;
-    const previous = { scope, snapshot: view.snapshot };
-    setState({ ...previous, checking: true });
-    try {
-      const result = await scope.port.check(id);
-      if (active.current !== id) return;
-      if (result.mode !== "simulation") throw new Error("Unexpected update mode");
-      if (result.kind === "cancelled") {
-        setState({ ...previous, cancelled: true });
-      } else if (result.kind === "error") {
-        // busy 只是本次请求未获准，不是完成记录；检查时间仅使用 Main 的已完成快照。
-        setState({
-          scope,
-          snapshot: result.code === "busy" ? previous.snapshot : result,
-          error: result.code,
-        });
-      } else {
-        setState({ scope, snapshot: result, open: result.kind === "available" });
-      }
-    } catch {
-      if (active.current === id) setState({ ...previous, error: "unavailable" });
-    } finally {
-      if (active.current === id) active.current = null;
-    }
+  if (state.kind !== "downloading") {
+    return (
+      <p role="status" className="text-ui-sm text-foreground">
+        {text(`transfer.${state.kind}`)}
+      </p>
+    );
   }
-
-  function cancel() {
-    const id = active.current;
-    if (!id || !view) return;
-    active.current = null;
-    setState({ scope, snapshot: view.snapshot, cancelled: true });
-    void release(scope.port, id);
-  }
-
-  function showDetails(open: boolean) {
-    if (view?.snapshot?.kind === "available" && !view.checking && !view.error) {
-      setState({ ...view, open });
-    }
-  }
-  return { view, check, cancel, showDetails };
+  const received = Math.min(size, Math.max(state.received, 0));
+  const percent = size > 0 ? Math.floor((100 * received) / size) : 0;
+  const label = text(
+    cancelling
+      ? "transfer.cancelling"
+      : received === size
+        ? "transfer.verifying"
+        : "transfer.downloading",
+  );
+  return (
+    <div className="min-w-0 space-y-1.5 text-ui-sm tabular-nums">
+      <div className="flex flex-wrap justify-between gap-x-2 text-foreground">
+        <span role="status">{label}</span>
+        <span>{percent}%</span>
+      </div>
+      <Progress value={percent} aria-label={label} aria-valuenow={percent} />
+      <div className="flex flex-wrap justify-between gap-x-2 text-foreground-subtle">
+        <span>
+          {bytes(received)} / {bytes(size)}
+        </span>
+        <span>{bytes(state.bytesPerSecond)}/s</span>
+        <span>{text("transfer.remaining", { amount: bytes(size - received) })}</span>
+      </div>
+    </div>
+  );
 }
 
 function UpdateRow({ platform, port }: { platform: IPlatformService; port: RedboxUpdatePort }) {
-  const { intl, locale } = useZCodeIntl();
-  const { view, check, cancel, showDetails } = useUpdatePreview(platform, port);
+  const { text, date, intl, failureText } = useUpdateText();
+  const { view, offer, downloading, check, cancel, download, showDetails } = useRedboxUpdate(
+    platform,
+    port,
+  );
   const returnFocus = useRef<HTMLButtonElement | null>(null);
-  const message = (id: string, version?: string) =>
-    intl.formatMessage({ id: `settings.redboxUpdate.${id}` }, version ? { version } : undefined);
+  const detailsButton = useRef<HTMLButtonElement | null>(null);
+  const checkButton = useRef<HTMLButtonElement | null>(null);
   const snapshot = view?.snapshot;
-  const last = snapshot?.lastCheckedAt;
-  const checked = last != null && Number.isFinite(new Date(last).getTime()) ? new Date(last) : null;
-  const offer = snapshot?.kind === "available" && !view?.checking && !view?.error ? snapshot : null;
+  const simulated = snapshot?.mode === "simulation";
+  const source = simulated
+    ? text("source")
+    : snapshot?.mode === "github"
+      ? text("github.source")
+      : null;
+  const transfer = offer?.mode === "github" ? offer.download : undefined;
   const feedback = view?.checking
-    ? message("checking")
+    ? text(view.cancelling ? "transfer.cancelling" : "checking")
     : view?.error
-      ? message(`error.${view.error}`)
+      ? failureText("error", view.error)
       : view?.cancelled
-        ? message("cancelled")
+        ? text("cancelled")
         : offer
-          ? message("available", offer.version)
+          ? text(simulated ? "available" : "github.available", { version: offer.version })
           : snapshot && snapshot.kind !== "idle" && snapshot.kind !== "error"
-            ? message(snapshot.kind)
+            ? text(snapshot.kind)
             : null;
   return (
     <SettingsRow
@@ -152,19 +150,17 @@ function UpdateRow({ platform, port }: { platform: IPlatformService; port: Redbo
       controlLayout="wide"
       description={
         <div className="min-w-0 space-y-1 wrap-anywhere">
-          <p>{intl.formatMessage({ id: "settings.redboxUpdateDescription" })}</p>
+          <p>
+            {simulated
+              ? text("simulation")
+              : intl.formatMessage({ id: "settings.redboxUpdateDescription" })}
+          </p>
           <div className="text-ui-sm leading-normal">
-            <p>{message("version", snapshot?.currentVersion ?? ZCODE_PRODUCT_VERSION)}</p>
-            <p>{message("source")}</p>
+            <p>{text("version", { version: snapshot?.currentVersion ?? ZCODE_PRODUCT_VERSION })}</p>
+            {source && <p>{source}</p>}
             <p>
-              {message("last")}
-              {checked ? (
-                <time dateTime={checked.toISOString()}>
-                  {checked.toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" })}
-                </time>
-              ) : (
-                message("never")
-              )}
+              {text("last")}
+              {date(snapshot?.lastCheckedAt) ?? text("never")}
             </p>
           </div>
           {feedback && (
@@ -175,24 +171,29 @@ function UpdateRow({ platform, port }: { platform: IPlatformService; port: Redbo
               {feedback}
             </p>
           )}
+          {offer && transfer && (
+            <TransferStatus state={transfer} size={offer.size} cancelling={view?.cancelling} />
+          )}
         </div>
       }
       control={
         <div className="flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2">
-          {view?.checking && (
+          {(view?.checking || downloading) && (
             <Button
               type="button"
               variant="ghost"
               className="rounded-lg"
-              onClick={cancel}
+              disabled={view?.cancelling}
+              onClick={() => void cancel()}
               data-testid="redbox-update-cancel"
             >
-              {intl.formatMessage({ id: "common.cancel" })}
+              {downloading ? text("transfer.cancel") : intl.formatMessage({ id: "common.cancel" })}
             </Button>
           )}
           {offer && (
             <Dialog open={Boolean(view?.open)} onOpenChange={showDetails}>
               <Button
+                ref={detailsButton}
                 type="button"
                 variant="outline"
                 className="rounded-lg"
@@ -203,24 +204,38 @@ function UpdateRow({ platform, port }: { platform: IPlatformService; port: Redbo
                   showDetails(true);
                 }}
               >
-                {message("details")}
+                {text("details")}
               </Button>
-              <UpdateDetails offer={offer} restoreFocus={() => returnFocus.current?.focus()} />
+              <UpdateDetails
+                offer={offer}
+                enabled={canDownload(offer, port)}
+                cancelling={view?.cancelling}
+                onDownload={download}
+                onCancel={cancel}
+                restoreFocus={() => {
+                  const trigger = returnFocus.current;
+                  if (trigger?.isConnected && !trigger.disabled) trigger.focus();
+                  else (detailsButton.current ?? checkButton.current)?.focus();
+                }}
+              />
             </Dialog>
           )}
           <Button
             type="button"
             variant="secondary"
             className="rounded-lg"
+            ref={checkButton}
             data-testid="redbox-update-check"
-            disabled={!view || view.checking}
+            disabled={!view || view.checking || downloading}
             aria-busy={view?.checking}
             onClick={(event) => {
               returnFocus.current = event.currentTarget;
               void check();
             }}
           >
-            {view?.error ? intl.formatMessage({ id: "common.retry" }) : message("check")}
+            {view?.error && view.error !== "stale"
+              ? intl.formatMessage({ id: "common.retry" })
+              : text("check")}
           </Button>
         </div>
       }
@@ -230,14 +245,25 @@ function UpdateRow({ platform, port }: { platform: IPlatformService; port: Redbo
 
 function UpdateDetails({
   offer,
+  enabled,
+  cancelling,
+  onDownload,
+  onCancel,
   restoreFocus,
 }: {
-  offer: SimulatedRelease;
+  offer: AvailableUpdate;
+  enabled: boolean;
+  cancelling?: boolean;
+  onDownload: () => Promise<void>;
+  onCancel: () => Promise<void>;
   restoreFocus: () => void;
 }) {
-  const { intl, locale } = useZCodeIntl();
-  const message = (id: string) => intl.formatMessage({ id: `settings.redboxUpdate.${id}` });
-  const size = (offer.size / 1024 ** 2).toLocaleString(locale, { maximumFractionDigits: 1 });
+  const { text, bytes, date } = useUpdateText();
+  const github = offer.mode === "github";
+  const transfer = github ? offer.download : undefined;
+  const active = transfer?.kind === "downloading";
+  const retry = transfer?.kind === "failed" || transfer?.kind === "cancelled";
+  const published = github ? date(offer.publishedAt) : null;
   return (
     <DialogContent
       className="max-h-[85dvh] overflow-y-auto wrap-anywhere sm:max-w-md"
@@ -248,25 +274,40 @@ function UpdateDetails({
       }}
     >
       <DialogHeader className="pr-7">
-        <DialogTitle>{message("title")}</DialogTitle>
-        <DialogDescription>{message("source")}</DialogDescription>
+        <DialogTitle>{text(github ? "github.title" : "title")}</DialogTitle>
+        <DialogDescription>{text(github ? "github.source" : "source")}</DialogDescription>
       </DialogHeader>
       <dl className="grid min-w-0 grid-cols-2 gap-x-3 gap-y-1 text-ui-base">
-        <dt className="text-foreground-subtle">{message("installed")}</dt>
+        <dt className="text-foreground-subtle">{text("installed")}</dt>
         <dd className="text-right tabular-nums">{offer.currentVersion}</dd>
-        <dt className="text-foreground-subtle">{message("target")}</dt>
+        <dt className="text-foreground-subtle">{text("target")}</dt>
         <dd className="text-right font-medium tabular-nums">{offer.version}</dd>
-        <dt className="text-foreground-subtle">{message("package")}</dt>
-        <dd className="text-right tabular-nums">Windows x64 · {size} MiB</dd>
+        {published && (
+          <>
+            <dt className="text-foreground-subtle">{text("github.published")}</dt>
+            <dd className="text-right tabular-nums">{published}</dd>
+          </>
+        )}
+        <dt className="text-foreground-subtle">{text(github ? "github.package" : "package")}</dt>
+        <dd className="text-right tabular-nums">Windows x64 · {bytes(offer.size)}</dd>
       </dl>
-      <div className="space-y-1">
-        <p className="font-medium">{message("notes")}</p>
-        <p className="text-foreground-subtle">{message("example")}</p>
+      <div className="min-w-0 space-y-1">
+        <p className="font-medium">{text(github ? "github.notes" : "notes")}</p>
+        {/* 发布说明不在 v1 清单签名范围内。只呈现文本，不解析链接、Markdown 或 HTML。 */}
+        <p
+          dir="auto"
+          className="max-h-40 overflow-y-auto whitespace-pre-wrap text-foreground-subtle wrap-anywhere"
+        >
+          {github ? offer.notes?.trim() || text("github.emptyNotes") : text("example")}
+        </p>
       </div>
       <div className="space-y-1 text-ui-sm">
-        <p>{message("verified")}</p>
-        <p className="text-foreground-subtle">{message("demo")}</p>
+        <p>{text(github ? "github.verified" : "verified")}</p>
+        <p className="text-foreground-subtle">
+          {text(!github ? "demo" : enabled || transfer ? "github.downloadOnly" : "github.readOnly")}
+        </p>
       </div>
+      {transfer && <TransferStatus state={transfer} size={offer.size} cancelling={cancelling} />}
       <DialogFooter>
         <DialogClose asChild>
           <Button
@@ -275,12 +316,37 @@ function UpdateDetails({
             className="rounded-lg"
             data-testid="redbox-update-later"
           >
-            {message("later")}
+            {text(active ? "transfer.hide" : "later")}
           </Button>
         </DialogClose>
-        <Button type="button" className="rounded-lg" data-testid="redbox-update-download" disabled>
-          {message("download")}
-        </Button>
+        {active ? (
+          <Button
+            type="button"
+            variant="secondary"
+            className="rounded-lg"
+            disabled={cancelling}
+            onClick={() => void onCancel()}
+            data-testid="redbox-update-download-cancel"
+          >
+            {text(cancelling ? "transfer.cancelling" : "transfer.cancel")}
+          </Button>
+        ) : (
+          <Button
+            type="button"
+            className="rounded-lg"
+            data-testid="redbox-update-download"
+            disabled={!enabled}
+            onClick={() => void onDownload()}
+          >
+            {text(
+              transfer?.kind === "downloaded"
+                ? "transfer.done"
+                : retry
+                  ? "transfer.retry"
+                  : "download",
+            )}
+          </Button>
+        )}
       </DialogFooter>
     </DialogContent>
   );

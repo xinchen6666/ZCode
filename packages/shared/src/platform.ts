@@ -1390,7 +1390,7 @@ export interface IPlatformService {
   /** 注册自动更新持续状态变化的回调，返回 disposer */
   onUpdateStateChanged?(callback: (payload: UpdateStatePayload) => void): () => void;
 
-  /** 本机 Windows x64 Redbox 的只读模拟检查，不走官方自动更新器。 */
+  /** Windows x64 Redbox 手动检查和已验签更新缓存，不走官方安装器。 */
   readonly redboxUpdate?: RedboxUpdatePort;
 
   /** 主动读取当前自动更新状态，用于菜单打开时补偿异步事件丢失 */
