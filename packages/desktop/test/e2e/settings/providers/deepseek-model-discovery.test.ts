@@ -1,6 +1,7 @@
 import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
+  TID_CHAT_MODEL_SELECT_TRIGGER,
   TID_MODEL_PROVIDER_ADD_MODEL_BUTTON,
   TID_MODEL_PROVIDER_ADD_PROVIDER_BUTTON,
   TID_MODEL_PROVIDER_API_FORMAT_ITEM,
@@ -336,6 +337,20 @@ describe("R4: personal provider model discovery", () => {
           providerName: first.name,
           includePlainModelFallback: false,
         });
+        await waitForSelectedModel(first.id, id);
+        // 选中不代表合并菜单已经退出；子层可能先消费 Escape。下一次切换前等待真实关闭，
+        // 否则再次点击触发器反而会收起仍展开的面板，导致所有候选同时消失。
+        await browser.waitUntil(
+          async () => {
+            const trigger = $(`[data-testid="${TID_CHAT_MODEL_SELECT_TRIGGER}"]`);
+            if ((await trigger.getAttribute("aria-expanded")) === "true") {
+              await browser.keys("Escape");
+              return false;
+            }
+            return !(await $('[data-testid="composer-model-panel"]').isExisting());
+          },
+          { timeout: 15_000, interval: 300, timeoutMsg: "连续切换前模型菜单未关闭" },
+        );
         await waitForSelectedModel(first.id, id);
       };
       await select(qualified);

@@ -622,16 +622,22 @@ export async function selectRegistryProviderModelById(
         providerId,
       }))
     ) {
-      await trigger.click();
       try {
         await browser.waitUntil(
-          async () =>
-            // Bug 原因：catalog hydration 可能在菜单打开后把目标模型设为当前值，
-            // 此时产品会卸载当前菜单项；已选中与菜单项出现都代表等待完成。
-            (await isUpstreamModelSelected(modelId, {
-              includePlainModelFallback,
-              providerId,
-            })) || openModelMenuUntilModelVisible(providerGroupTestIds, modelItemTestIds),
+          async () => {
+            // catalog hydration 可能已选中目标；此时不能为了找菜单项再次打开面板。
+            if (await isUpstreamModelSelected(modelId, { includePlainModelFallback, providerId })) {
+              return true;
+            }
+            // 连续选模时合并菜单可能仍打开，或在 ACK/焦点恢复时被收起。按当前状态
+            // 打开，不能盲目 toggle 一次后只等已卸载的选项。仍须点到精确的模型 ID。
+            const menu = $(sel(TID_CHAT_MODEL_SELECT_TRIGGER));
+            if ((await menu.getAttribute("aria-expanded")) !== "true") {
+              if (!(await menu.isClickable())) return false;
+              await menu.click();
+            }
+            return openModelMenuUntilModelVisible(providerGroupTestIds, modelItemTestIds);
+          },
           {
             timeout: 45000,
             timeoutMsg: `聊天工具栏没有出现 ${providerName} e2e 模型选项`,
