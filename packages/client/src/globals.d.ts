@@ -373,6 +373,8 @@ declare global {
       onUpdateCheckResult(callback: (payload: UpdateCheckResultPayload) => void): () => void;
       /** 注册自动更新持续状态变化，返回 disposer */
       onUpdateStateChanged?(callback: (payload: UpdateStatePayload) => void): () => void;
+      /** Windows x64 Redbox only. No download or install methods. */
+      redboxUpdate?: import("@zcode/shared").RedboxUpdatePort;
       /** 主动读取当前自动更新状态 */
       getUpdateState?(): Promise<UpdateStatePayload>;
       /** 开始下载当前已发现的更新 */

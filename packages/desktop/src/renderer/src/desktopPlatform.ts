@@ -197,6 +197,7 @@ export function createDesktopPlatform(options: {
     onUpdateReady: (callback) => window.zcode.onUpdateReady(callback),
     onUpdateCheckResult: (callback) => window.zcode.onUpdateCheckResult(callback),
     onUpdateStateChanged: (callback) => window.zcode.onUpdateStateChanged?.(callback) ?? (() => {}),
+    redboxUpdate: window.zcode.redboxUpdate,
     getUpdateState: () =>
       window.zcode.getUpdateState?.() ?? Promise.resolve({ kind: "idle", enabled: true }),
     downloadUpdate: () => window.zcode.downloadUpdate?.() ?? Promise.resolve(),

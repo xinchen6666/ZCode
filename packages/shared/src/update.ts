@@ -1,5 +1,31 @@
 import type { ElectronReleaseChannel, Locale } from "./protocol.js";
 
+/** Local Redbox preview only. It never grants download or installation capabilities. */
+export type RedboxUpdatePreview = {
+  readonly mode: "simulation";
+  readonly currentVersion: string;
+  readonly lastCheckedAt: number | null;
+} & (
+  | { readonly kind: "idle" | "current" | "no-release" | "not-stable" | "older" | "cancelled" }
+  | {
+      readonly kind: "available";
+      readonly version: string;
+      readonly appVersion: string;
+      readonly size: number;
+      readonly sourceCommit: string;
+    }
+  | {
+      readonly kind: "error";
+      readonly code: "offline" | "timeout" | "rate" | "verification" | "unavailable" | "busy";
+    }
+);
+
+export interface RedboxUpdatePort {
+  read(): Promise<RedboxUpdatePreview>;
+  check(requestId: string): Promise<RedboxUpdatePreview>;
+  cancel(requestId: string): Promise<void>;
+}
+
 export interface PostUpdateReleaseNotesPayload {
   version: string;
   title: string;

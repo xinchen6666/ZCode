@@ -755,6 +755,26 @@ nodes:
       - "Keep the upstream compatibility version separate from the personal release version. Do not install official updates."
       - "No shared installation, session, credential or cleanup roots. Preserve real workspaces and remote identities."
 
+  - id: "capability.redbox-trusted-update"
+    kind: "capability"
+    label: "Redbox offline verification and simulated manual update check"
+    aliases: ["个人版可信更新", "更新清单验签", "Redbox signed manifest", "检查更新", "模拟更新"]
+    docs: ["docs/specs/redbox-trusted-update.md"]
+    codeSeeds:
+      - symbol: "RedboxUpdateSetting"
+        file: "packages/ui/src/settings/redbox-update/index.tsx"
+      - symbol: "registerRedboxPreviewIpc"
+        file: "packages/desktop/src/main/redbox-check/ipc.ts"
+      - symbol: "createRedboxPreviewSession"
+        file: "packages/desktop/src/main/redbox-check/index.ts"
+      - symbol: "createRedboxUpdateVerifier"
+        file: "packages/desktop/src/main/redbox-update/index.ts"
+      - symbol: "isStableRedboxVersion"
+        file: "packages/desktop/scripts/desktop-product-identity.mjs"
+    invariants:
+      - "Only locally trusted keys can admit a signed stable Windows x64 ZIP. No URL, background checks, installation or official fallback."
+      - "Manifest admission and payload integrity are separate. Neither permits installation."
+
   - id: "capability.deepseek-model-discovery"
     kind: "capability"
     label: "Personal provider model discovery"
@@ -5690,6 +5710,16 @@ nodes:
       - "An in-flight directory publication finishes or rolls back before releasing its lock; late results cannot restore capabilities."
 
 edges:
+  - from: "capability.redbox-trusted-update"
+    to: "surface.desktop-update-preferences"
+    type: "previews-simulated-update-in"
+    rank: "must-inspect"
+    condition: "Local Windows x64 Redbox main windows only. Search and mount never start a check. An explicit check returns only simulation data; no download or installation."
+  - from: "capability.redbox-trusted-update"
+    to: "capability.redbox-product-identity"
+    type: "validates-release-for"
+    rank: "must-inspect"
+    condition: "Only the personal desktop identity can admit a newer productVersion, without lowering its upstream appVersion."
   - from: "capability.redbox-product-identity"
     to: "persistence.desktop-user-data-root"
     type: "pins-root-for"

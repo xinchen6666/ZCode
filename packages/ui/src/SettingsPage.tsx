@@ -83,6 +83,7 @@ import {
   SettingsShareManagement,
   type SettingsShareTaskTarget,
 } from "@/conversation-share-interaction/SettingsShareManagement.js";
+import { hasRedboxUpdateSetting } from "@/settings/redbox-update/index.js";
 import { ModelProviderSection } from "@/settings/ModelProviderSection.js";
 import { useCodingPlanUpgradeDialog } from "@/settings/CodingPlanUpgradeDialogProvider.js";
 import { useEnterpriseCodingPlanProducts } from "@/settings/model-provider-section/useEnterpriseCodingPlanProducts.js";
@@ -1621,6 +1622,10 @@ export function SettingsPage({
                   sections={settingsSections}
                   availability={{
                     desktop: Boolean(isDesktop),
+                    redboxUpdate: hasRedboxUpdateSetting(
+                      Boolean(isDesktop && isWindowsDesktop),
+                      platform,
+                    ),
                     windowsHost: hostPlatform === "win32",
                     tray: Boolean(isWindowsDesktop || isLinuxDesktop),
                     notWindows: !isWindowsDesktop,

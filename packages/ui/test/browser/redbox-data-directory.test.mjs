@@ -113,6 +113,10 @@ for (const flavor of ["production", "preview", "redbox"]) {
           assert.equal(findItem(id)?.visibility, flavor === "redbox" ? undefined : "desktop");
         }
         assert.equal(findItem("desktopChromiumHardwareAcceleration").visibility, "desktop");
+        assert.equal(
+          findItem("redboxUpdate")?.visibility,
+          flavor === "redbox" ? "redboxUpdate" : undefined,
+        );
         assert.equal(findItem("dataBaseDir").visibility, "all");
         assert.equal(
           findItem("dataBaseDir").description,

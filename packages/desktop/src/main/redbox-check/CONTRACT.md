@@ -1,0 +1,7 @@
+# Redbox manual check — simulation only
+
+Each eligible desktop WebContents owns one `createRedboxPreviewSession(build)`. The Main IPC adapter, not the Renderer, supplies the local build. `read` only returns the last settled snapshot. An explicit `check` starts one cancellable operation with a 5-second deadline. A simultaneous check returns `busy` without changing history. Each finished check (including a failure or timeout) replaces the window's in-memory snapshot and timestamp. A matching `cancel` aborts pending work and resolves `cancelled` without writing a result. `dispose` cancels pending work and clears history. Late replies are ignored by operation identity, even when a request ID is reused. Nothing persists across window lifetimes.
+
+Only the fixed fixture and its simulation-only Ed25519 public key are wired into the public factory. The internal source seam accepts untrusted snapshots or simulated source failures, never a verifier or trust pin. R2-A authenticates each snapshot before projection. Renderers receive only `RedboxUpdatePreview` with `mode: "simulation"`. Never return a payload checker, asset URL, raw error or installation authority. No GitHub access, updater integration, credential lookup, storage or background check.
+
+See [R2-B](../../../../../docs/specs/redbox-trusted-update.md). Reproduce the offline session scenario with `node scripts/redbox/update-preview-smoke.mjs`.

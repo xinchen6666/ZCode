@@ -99,6 +99,8 @@ import {
   type appSettingsPatchSchema,
   PlatformChannels,
   ZCODE_ENV,
+  ZCODE_COMMIT,
+  ZCODE_PRODUCT_VERSION,
   ZCODE_PRODUCT_FLAVOR,
   ZCODE_AUTO_UPDATE_ENABLED,
   DEFAULT_ZCODE_ENDPOINT_ORIGIN,
@@ -183,7 +185,10 @@ import {
   guardWindowNavigation,
 } from "./desktopWindowChrome.js";
 import { buildWindowsTitleBarOverlayColors } from "./desktopWindowButtonPosition.js";
-import { resolveWindowsAppUserModelIdForFlavor } from "../../scripts/desktop-product-identity.mjs";
+import {
+  desktopProductIdentities,
+  resolveWindowsAppUserModelIdForFlavor,
+} from "../../scripts/desktop-product-identity.mjs";
 import type { DesktopWindowSize } from "./desktopWindowSize.js";
 import { maybeWarnArchitectureMismatch } from "./desktopArchitectureGuard.js";
 import { maybeBlockStartupForForceUpdate } from "./forceUpdateGuard.js";
@@ -265,6 +270,7 @@ import {
 import { createWebRemoteControlSharedHostAttachments } from "./webRemoteControlSharedHostAttachments.js";
 import { createDesktopHelpConfigReader } from "./desktopHelpConfig.js";
 import { registerPlatformIpcHandlers } from "./desktopMainIpcPlatform.js";
+import { registerRedboxPreviewIpc } from "./redbox-check/ipc.js";
 import { createExecutableFileOpenConfirmer } from "@desktop/main/file-open-apps/index.js";
 import { registerAppControlNavigationIpc } from "#src/app-control-navigation/main.js";
 import {
@@ -2904,6 +2910,22 @@ app.whenReady().then(async () => {
   const confirmExecutableFileOpen = createExecutableFileOpenConfirmer(
     () => currentApplicationLocale,
   );
+  // 个人版只接入手动模拟检查，不共享官方 updater 的状态、凭据或安装入口。
+  if (ZCODE_PRODUCT_FLAVOR === "redbox" && process.platform === "win32" && process.arch === "x64") {
+    registerRedboxPreviewIpc(
+      ipcMain,
+      {
+        productFlavor: ZCODE_PRODUCT_FLAVOR,
+        appId: desktopProductIdentities.redbox.appId,
+        productVersion: ZCODE_PRODUCT_VERSION,
+        appVersion: ZCODE_VERSION,
+        buildCommitId: ZCODE_COMMIT,
+        platform: process.platform,
+        arch: process.arch,
+      },
+      getMainApplicationWindows,
+    );
+  }
   registerPlatformIpcHandlers({
     fetchHelpConfig: readHelpConfig,
     updateDataBaseDir: updateDataBaseDirForWindow,

@@ -33,6 +33,15 @@ const REDBOX_IDENTITY = Object.freeze({
   cuaHelperInstallVariant: null,
 });
 
+// 产品版本也会写入 Windows 文件资源。发行和更新必须接受同一组规范的稳定版本。
+export function isStableRedboxVersion(value) {
+  return (
+    typeof value === "string" &&
+    /^[1-9]\d{0,4}\.(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})$/.test(value) &&
+    value.split(".").every((part) => Number(part) <= 65535)
+  );
+}
+
 export const desktopProductIdentities = Object.freeze({
   production: PRODUCTION_IDENTITY,
   preview: PREVIEW_IDENTITY,

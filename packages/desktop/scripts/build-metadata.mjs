@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { resolveDesktopProductFlavor } from "./desktop-product-identity.mjs";
+import { isStableRedboxVersion, resolveDesktopProductFlavor } from "./desktop-product-identity.mjs";
 
 const require = createRequire(import.meta.url);
 const moduleDir = import.meta.dirname;
@@ -87,11 +87,7 @@ function productVersionFor(flavor, appVersion, raw) {
     if (raw) throw new Error("ZCODE_PRODUCT_VERSION requires the Redbox identity");
     return appVersion;
   }
-  if (
-    typeof raw !== "string" ||
-    !/^[1-9]\d{0,4}\.(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})$/.test(raw) ||
-    raw.split(".").some((part) => Number(part) > 65535)
-  ) {
+  if (!isStableRedboxVersion(raw)) {
     throw new Error("Expected a stable Redbox version >= 1.0.0 with 16-bit components");
   }
   return raw;

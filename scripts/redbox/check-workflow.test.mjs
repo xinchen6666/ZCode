@@ -141,7 +141,12 @@ test("I04: verify both M3 cases on pushes and require all gates before handing o
     "pnpm --dir apps/zcode-cli lint",
     "pnpm --filter @zcode/bootstrap exec vitest run tests/storage-worker-isolation.test.ts",
   ];
+  assert.equal(
+    steps.find((step) => step.id === "guardrails").run,
+    "node --test scripts/redbox/check-workflow.test.mjs scripts/redbox/candidate-artifacts.test.mjs scripts/redbox/trusted-update.test.mjs",
+  );
   const checks = [
+    "trusted-update.test.mjs",
     "check-workflow.test.mjs",
     "candidate-artifacts.test.mjs",
     "identity.test.mjs",
@@ -178,7 +183,22 @@ test("I04: verify both M3 cases on pushes and require all gates before handing o
     cli.run.trim().split("\n"),
     cliChecks.flatMap((command) => [command, "if ($LASTEXITCODE) { exit $LASTEXITCODE }"]),
   );
+  const previewCommands = ["identity-smoke", "update-preview-smoke", "update-bridge-smoke"];
+  assert.deepEqual(
+    steps
+      .find((step) => step.id === "compatibility")
+      .run.trim()
+      .split("\n"),
+    previewCommands.flatMap((name) => [
+      `node scripts/redbox/${name}.mjs`,
+      "if ($LASTEXITCODE) { exit $LASTEXITCODE }",
+    ]),
+  );
   const browser = steps.find((step) => step.id === "browser");
+  assert.match(
+    browser.run.trim(),
+    /node --test --test-timeout=240000 packages\/ui\/test\/browser\/redbox-update\.test\.mjs\s+if \(\$LASTEXITCODE\) \{ exit \$LASTEXITCODE \}$/,
+  );
   assert.match(
     browser.run,
     /deepseek-discovery\.test\.mjs\s+if \(\$LASTEXITCODE\) \{ exit \$LASTEXITCODE \}\s+node --test [^\n]*redbox-data-directory\.test\.mjs\s+if \(\$LASTEXITCODE\) \{ exit \$LASTEXITCODE \}/,

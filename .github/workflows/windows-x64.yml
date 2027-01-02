@@ -103,13 +103,19 @@ jobs:
         run: pnpm install --frozen-lockfile --child-concurrency=1
       - name: Verify workflow and candidate guardrails
         id: guardrails
-        run: node --test scripts/redbox/check-workflow.test.mjs scripts/redbox/candidate-artifacts.test.mjs
+        run: node --test scripts/redbox/check-workflow.test.mjs scripts/redbox/candidate-artifacts.test.mjs scripts/redbox/trusted-update.test.mjs
       - name: Check identity and storage contracts
         id: identity
         run: node --test scripts/redbox/identity.test.mjs scripts/redbox/storage-isolation.test.mjs
       - name: Check About and service compatibility with mock ports
         id: compatibility
-        run: node scripts/redbox/identity-smoke.mjs
+        run: |
+          node scripts/redbox/identity-smoke.mjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node scripts/redbox/update-preview-smoke.mjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node scripts/redbox/update-bridge-smoke.mjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Check module boundaries against the upstream baseline
         id: architecture
         run: pnpm run architecture:check --changed
@@ -162,6 +168,8 @@ jobs:
           node --test --test-timeout=240000 packages/ui/test/browser/deepseek-discovery.test.mjs
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node --test --test-timeout=240000 packages/ui/test/browser/redbox-data-directory.test.mjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node --test --test-timeout=240000 packages/ui/test/browser/redbox-update.test.mjs
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Isolated Electron acceptance (never distribute this build)
         id: replay

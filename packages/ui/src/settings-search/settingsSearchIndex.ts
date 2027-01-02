@@ -5,6 +5,8 @@ export interface SettingsSearchAvailability {
   desktop: boolean;
   macDesktop: boolean;
   windowsHost: boolean;
+  /** 本机桌面端口决定，不能由远端 workspace 的 Windows Host 决定。 */
+  redboxUpdate?: boolean;
   tray: boolean;
   notWindows: boolean;
   workflow: boolean;
@@ -78,6 +80,12 @@ const allSettingsSearchItems = [
     section: "general",
     description: "settings.desktopChromiumHardwareAccelerationDescription",
     visibility: "desktop",
+  },
+  {
+    id: "settings.redboxUpdate",
+    section: "general",
+    description: "settings.redboxUpdateDescription",
+    visibility: "redboxUpdate",
   },
   {
     id: "settings.receivePreviewUpdates",
@@ -332,7 +340,7 @@ const allSettingsSearchItems = [
 
 // 搜索结果必须有可定位的行，不能让用户跳到已被产品策略移除的控件。
 export const SETTINGS_SEARCH_ITEMS = ZCODE_DESKTOP_UPDATE_PREFERENCES_SUPPORTED
-  ? allSettingsSearchItems
+  ? allSettingsSearchItems.filter(({ id }) => id !== "settings.redboxUpdate")
   : allSettingsSearchItems.filter(
       ({ id }) =>
         id !== "settings.receivePreviewUpdates" && id !== "settings.autoDownloadAndInstallUpdates",

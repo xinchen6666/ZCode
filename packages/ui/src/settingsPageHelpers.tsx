@@ -43,6 +43,7 @@ import { Input } from "@/components/ui/input.js";
 import { Button } from "@/components/ui/button.js";
 import { toast } from "@/components/ui/toast.js";
 import { SettingsGroupCard, SettingsRow } from "@/settings/SettingsPageParts.js";
+import { RedboxUpdateSetting } from "@/settings/redbox-update/index.js";
 import { DataBaseDirControl } from "@/settings/DataBaseDirControl.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { useOptionalServices } from "@/hooks/useServices.js";
@@ -639,6 +640,9 @@ export function GeneralSectionContent({
               />
             }
           />
+        ) : null}
+        {isDesktop && isWindowsDesktop && ZCODE_PRODUCT_FLAVOR === "redbox" ? (
+          <RedboxUpdateSetting isWindowsDesktop={isWindowsDesktop} />
         ) : null}
         {isDesktop && ZCODE_DESKTOP_UPDATE_PREFERENCES_SUPPORTED ? (
           <>

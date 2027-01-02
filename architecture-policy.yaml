@@ -2,6 +2,27 @@ version: 1
 
 # 存量模块先标记为 legacy；新模块或完成迁移的模块设置 managed: true。
 modules:
+  - id: redbox-check
+    roots: [packages/desktop/src/main/redbox-check]
+    managed: true
+    requires: [redbox-update, shared]
+    publicEntrypoints: [index.ts, contract.ts, ipc.ts]
+    layers: {contract: contract.ts, adapters: .}
+    owner: desktop
+  - id: redbox-update-ui
+    roots: [packages/ui/src/settings/redbox-update]
+    managed: true
+    requires: [ui, shared]
+    publicEntrypoints: [index.tsx, contract.ts]
+    layers: {ui: .}
+    owner: desktop-settings
+  - id: redbox-update
+    roots: [packages/desktop/src/main/redbox-update]
+    managed: true
+    requires: []
+    publicEntrypoints: [index.ts, contract.ts]
+    layers: {contract: contract.ts, adapters: .}
+    owner: desktop
   - id: provider-discovery-target
     roots: [packages/provider/src/discovery]
     managed: true

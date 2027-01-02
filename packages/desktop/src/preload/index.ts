@@ -121,6 +121,8 @@ import type {
 import {
   InternalChannels,
   PlatformChannels,
+  ZCODE_PRODUCT_FLAVOR,
+  type RedboxUpdatePort,
   formatZCodeRendererProcessName,
   scopedServicePortPayloadSchema,
   shouldEnableE2ETestBridge,
@@ -296,7 +298,17 @@ window.addEventListener("DOMContentLoaded", updateRendererProcessTitle, {
  * 凭据管理已迁移到 host process 的 ICredentialService，
  * 通过 MessagePort RPC 访问，不再经过此 bridge。
  */
+const redboxUpdate: RedboxUpdatePort | undefined =
+  ZCODE_PRODUCT_FLAVOR === "redbox" && process.platform === "win32" && process.arch === "x64"
+    ? {
+        read: () => ipcRenderer.invoke(PlatformChannels.ReadRedboxUpdate),
+        check: (id) => ipcRenderer.invoke(PlatformChannels.CheckRedboxUpdate, id),
+        cancel: (id) => ipcRenderer.invoke(PlatformChannels.CancelRedboxUpdate, id),
+      }
+    : undefined;
+
 contextBridge.exposeInMainWorld("zcode", {
+  ...(redboxUpdate ? { redboxUpdate } : {}),
   executePreinstalledToolsCommand: async (command: PreinstalledToolsCommand): Promise<void> => {
     await ipcRenderer.invoke(
       PlatformChannels.ExecutePreinstalledToolsCommand,
