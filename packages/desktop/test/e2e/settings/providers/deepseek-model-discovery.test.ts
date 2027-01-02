@@ -1,5 +1,6 @@
 import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { Key } from "webdriverio";
 import {
   TID_CHAT_MODEL_SELECT_TRIGGER,
   TID_MODEL_PROVIDER_ADD_MODEL_BUTTON,
@@ -59,6 +60,43 @@ async function startCatalogProxy(name: string, responseMocks: E2ENetworkCaptureR
     responseMocks,
     rejectUnmatched: true,
   });
+}
+
+// Host 有独立的 5 秒总截止；WebDriver 的默认 5 秒无法区分网络超时与 UI 尚未完成渲染。
+// 只等这次点击的终态，不发第二次请求，也不把表单或异常原文带入报告。
+async function waitForCatalog(proxy: E2ENetworkCaptureProxy, host: string, modelId: string) {
+  let state = "opening";
+  try {
+    await browser.waitUntil(
+      async () => {
+        state = await browser.execute((expected) => {
+          const root = document.querySelector('[data-testid="provider-discovery-dialog"]');
+          if (!root) return "closed";
+          const alert = root.querySelector('[role="alert"]');
+          if (alert) {
+            const text = alert.textContent ?? "";
+            if (/timeout|timed out|超时/i.test(text)) return "timeout";
+            if (/auth|API key|密钥/i.test(text)) return "auth-or-admission";
+            return "request-error";
+          }
+          if (root.querySelector('[role="status"]')) return "loading-or-empty";
+          return Array.from(root.querySelectorAll<HTMLElement>("[data-discovered-model]")).some(
+            (row) => row.dataset.discoveredModel === expected,
+          )
+            ? "ready"
+            : "missing-model";
+        }, modelId);
+        return !["opening", "closed", "loading-or-empty"].includes(state);
+      },
+      { timeout: 12_000, timeoutMsg: "No terminal state for catalog request" },
+    );
+  } catch {
+    throw new Error(`Discovery UI stalled: ${state}; captured=${proxy.requestCount(host)}`);
+  }
+  if (state !== "ready" || proxy.requestCount(host) !== 1) {
+    throw new Error(`Discovery failed: ${state}; captured=${proxy.requestCount(host)}`);
+  }
+  await candidate(modelId).waitForDisplayed();
 }
 
 async function configureProxy(proxy: E2ENetworkCaptureProxy) {
@@ -214,7 +252,11 @@ describe("R4: personal provider model discovery", () => {
         "https://api.deepseek.com/anthropic",
       );
       expect(await button().isEnabled()).toBe(false);
-      await keyInput().setValue(officialKey);
+      // WDIO setValue 会先 clear 并失焦；用一次真实的选中替换，不能让中间空值先触发保存。
+      await keyInput().click();
+      await browser.keys([process.platform === "darwin" ? Key.Command : Key.Control, "a"]);
+      await keyInput().addValue(officialKey);
+      expect((await keyInput().getValue()) === officialKey).toBe(true);
       await button().waitForEnabled();
       expect(await dialog().isExisting()).toBe(false);
       expect(await modelRow("retained-custom").isExisting()).toBe(true);
@@ -222,7 +264,7 @@ describe("R4: personal provider model discovery", () => {
       expect(proxy.requestCount("api.deepseek.com")).toBe(0);
       await button().click();
       await dialog().waitForDisplayed();
-      await $('[data-discovered-model="discovered-e2e-model"]').waitForDisplayed();
+      await waitForCatalog(proxy, "api.deepseek.com", "discovered-e2e-model");
       expect(await $('[data-discovered-model="retained-custom"]').isExisting()).toBe(true);
       expect(
         await $('[data-discovered-model="retained-custom"] [role="checkbox"]').isEnabled(),
@@ -305,7 +347,7 @@ describe("R4: personal provider model discovery", () => {
       expect(proxy.requestCount(firstHost)).toBe(0);
       await button().click();
       await dialog().waitForDisplayed();
-      await candidate(qualified).waitForDisplayed();
+      await waitForCatalog(proxy, firstHost, qualified);
       expect(proxy.requestCount(firstHost)).toBe(1);
       expect((await dialog().getText()).includes(firstHost)).toBe(true);
       expect((await dialog().getText()).includes(first.name)).toBe(true);
@@ -364,7 +406,7 @@ describe("R4: personal provider model discovery", () => {
       expect(proxy.requestCount(secondHost)).toBe(0);
       expect(await modelRow(plain).isExisting()).toBe(false);
       await button().click();
-      await candidate("second-only").waitForDisplayed();
+      await waitForCatalog(proxy, secondHost, "second-only");
       expect(await candidate(qualified).isExisting()).toBe(false);
       await candidate("second-only").$('[role="checkbox"]').click();
       await $('[data-testid="discovery-cancel"]').click();

@@ -332,6 +332,22 @@ export async function startE2ENetworkCaptureProxy(
   }
   const caBundlePath = writeCombinedCaBundle(caDir, caCertPath);
 
+  // 首次 CONNECT 原本同步生成测试站点证书，和真实的 5 秒发现截止抢时间。
+  // 仅预热已锁定的离线目录 mock，不发送 HTTP 请求，不接触用户信任库。
+  if (options.rejectUnmatched) {
+    const prepared = new Set<string>();
+    for (const mock of options.responseMocks ?? []) {
+      const host = mock.host;
+      if (!mock.expectedBearer || !host || prepared.has(host)) continue;
+      if (host !== "api.deepseek.com" && !/^[a-z0-9-]+\.invalid$/.test(host)) {
+        proxy.close();
+        throw new Error("Unexpected synthetic catalog host");
+      }
+      prepared.add(host);
+      proxy.ca.generateServerCertificateKeys(host, () => {});
+    }
+  }
+
   writeArtifact();
   await artifactWriteQueue;
 

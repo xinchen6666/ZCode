@@ -118,7 +118,7 @@ test("I04: verify both M3 cases on pushes and require all gates before handing o
   assert.equal(replay.env.ZCODE_E2E_ARTIFACT_DIR, "${{ runner.temp }}/m3-replay");
   // 不能只在手动出包步骤检查报告；push 和显式回放也必须在 WDIO 成功后逐条核对。
   assert.deepEqual(replay.run.trim().split("\n"), [
-    `pnpm --dir packages/desktop run test:e2e:serial --spec ${replay.env.ZCODE_E2E_SPEC}`,
+    `pnpm --dir packages/desktop run test:e2e:serial --logLevel=warn --spec ${replay.env.ZCODE_E2E_SPEC}`,
     "if ($LASTEXITCODE) { exit $LASTEXITCODE }",
     "node scripts/redbox/candidate-artifacts.mjs replay",
     "if ($LASTEXITCODE) { exit $LASTEXITCODE }",

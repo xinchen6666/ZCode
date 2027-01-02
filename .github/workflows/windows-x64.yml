@@ -172,7 +172,7 @@ jobs:
           ZCODE_E2E_ARTIFACT_DIR: ${{ runner.temp }}/m3-replay
           CANDIDATE: ${{ inputs.candidate_build }}
         run: |
-          pnpm --dir packages/desktop run test:e2e:serial --spec ./test/e2e/settings/providers/deepseek-model-discovery.test.ts
+          pnpm --dir packages/desktop run test:e2e:serial --logLevel=warn --spec ./test/e2e/settings/providers/deepseek-model-discovery.test.ts
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node scripts/redbox/candidate-artifacts.mjs replay
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
