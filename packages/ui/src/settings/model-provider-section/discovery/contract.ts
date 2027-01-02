@@ -9,6 +9,8 @@ export type Candidate = Extract<DiscoveryResult, { ok: true }>["entries"][number
 export type DiscoveryIssue = Extract<DiscoveryResult, { ok: false }>["code"] | "save";
 
 export interface DiscoveryProps {
+  readonly providerName: string;
+  readonly templateId?: string | null;
   readonly draft: DiscoveryDraft;
   readonly blocked?: "origin" | "headers";
   readonly existingIds: readonly string[];

@@ -6,8 +6,10 @@ import { collectBuildMetadata } from "../../packages/desktop/scripts/build-metad
 const metadata = collectBuildMetadata({
   ZCODE_ENV: "production",
   ZCODE_REDBOX_IDENTITY: "1",
-  ZCODE_PRODUCT_VERSION: "1.0.0",
+  ZCODE_PRODUCT_VERSION: "1.0.1",
 });
+assert.equal(metadata.productVersion, "1.0.1");
+assert.equal(metadata.appVersion, "4.2.0");
 const source = (file) => new URL(`../../packages/${file}`, import.meta.url).href;
 Object.assign(globalThis, {
   __ZCODE_PRODUCT_FLAVOR__: metadata.productFlavor,

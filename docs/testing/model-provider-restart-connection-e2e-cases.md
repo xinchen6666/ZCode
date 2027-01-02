@@ -2,6 +2,8 @@
 
 ## Feature scope
 
+[R4 / M3 C01、06、08、15](../specs/deepseek-model-discovery.md)：从设置新建无模板供应商，用拦截代理列出并批量添加模拟模型；重启前后均按精确 providerId 和含斜线的完整 modelId 在聊天工具栏选择。候选不持久化，重启不查询，切换实例不复用凭据；仅验证成员与可选择性，不改变当前会话默认值。
+
 本组 case 固定桌面端本地 `desktop-continuous` 下的模型选择恢复边界：App 重启后应恢复用户最后实际使用且仍可用的完整
 Provider/Model/Reasoning Selection。当前结构化 Provider Family Connection Selection 继续决定 Family 当前连接；旧
 `mode/selectedKey` 不参与当前运行判断。Todo88 已确认它属于需要导入的历史数据；本组恢复一个完整 Team 身份的冷启动代表，验证读取边界完成单向导入。

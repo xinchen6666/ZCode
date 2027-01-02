@@ -7,12 +7,48 @@ function record(value: unknown): Row | undefined {
     : undefined;
 }
 
-export function officialMessagesRoot(value: unknown): boolean {
-  if (typeof value !== "string") return false;
-  const url = value.trim();
+function validId(value: unknown, key: string): value is string {
+  // ID 原样进入 Registry。允许聚合网关的命名空间，但不接收空段、路径跳转、变体分隔符或原型属性。
   return (
-    url === "https://api.deepseek.com/anthropic" || url === "https://api.deepseek.com/anthropic/"
+    typeof value === "string" &&
+    value.length <= 128 &&
+    !value.includes(key) &&
+    value
+      .split("/")
+      .every(
+        (part) =>
+          /^[A-Za-z0-9][A-Za-z0-9._:-]*$/.test(part) &&
+          part !== "prototype" &&
+          !Object.hasOwn(Object.prototype, part),
+      )
   );
+}
+
+function displayName(value: unknown, key: string): string | undefined {
+  if (typeof value !== "string" || value.length > 120 || /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(value))
+    return;
+  if (value.includes(key) || value.includes(encodeURIComponent(key))) return;
+  return value.trim() || undefined;
+}
+
+function capability(value: unknown): boolean | undefined {
+  const supported = typeof value === "boolean" ? value : record(value)?.supported;
+  return typeof supported === "boolean" ? supported : undefined;
+}
+
+function protocolSupport(capabilities: Row | undefined, apiFormat: string): boolean | undefined {
+  // 目录可能同时列出多套协议。仅看当前协议，冲突或混合的别名以明确否定为准。
+  const flags =
+    apiFormat === "openai-responses"
+      ? [capabilities?.openai_responses, capabilities?.responses]
+      : apiFormat === "openai-chat-completions"
+        ? [capabilities?.openai_chat_completions, capabilities?.chat_completions]
+        : apiFormat === "anthropic-messages"
+          ? [capabilities?.anthropic_messages]
+          : [];
+  const supported = flags.map(capability);
+  if (supported.includes(false)) return false;
+  return supported.includes(true) ? true : undefined;
 }
 
 function capacity(value: unknown): number | undefined {
@@ -33,15 +69,17 @@ function modalities(value: unknown): string[] | undefined {
     : undefined;
 }
 
-function decode(row: Row, id: string, key: string): DiscoveredModel {
-  const name = typeof row.name === "string" ? row.name.trim() : "";
+function decode(row: Row, id: string, key: string, apiFormat: string): DiscoveredModel {
+  const name = displayName(row.name, key) ?? displayName(row.display_name, key);
   const inputs = modalities(row.input_modalities);
   const outputs = modalities(row.output_modalities);
   const capabilities = record(row.api_capabilities);
-  const messages = record(capabilities?.anthropic_messages);
+  const supported = protocolSupport(capabilities, apiFormat);
+  const messages =
+    apiFormat === "anthropic-messages" ? record(capabilities?.anthropic_messages) : undefined;
   const system = messages?.system_prompt_update;
   const tools = messages?.tool_update;
-  const effort = record(row.effort);
+  const effort = record(row.effort) ?? record(row.reasoning);
   const levels = Array.isArray(effort?.supported_levels)
     ? [
         ...new Set(
@@ -63,17 +101,15 @@ function decode(row: Row, id: string, key: string): DiscoveredModel {
   const incompatible =
     (inputs && !inputs.includes("text")) ||
     (outputs && !outputs.includes("text")) ||
-    capabilities?.anthropic_messages === false ||
-    messages?.supported === false;
+    supported === false;
   return {
     id,
-    ...(name &&
-    name.length <= 120 &&
-    !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(name) &&
-    !name.includes(key)
-      ? { name }
-      : {}),
-    compatibility: incompatible ? "unsupported" : declaredMessages ? "supported" : "unknown",
+    ...(name ? { name } : {}),
+    compatibility: incompatible
+      ? "unsupported"
+      : supported || declaredMessages
+        ? "supported"
+        : "unknown",
     ...(context ? { contextWindow: context } : {}),
     ...(output && context && output < context ? { maxOutputTokens: output } : {}),
     ...(inputs ? { textInput: inputs.includes("text"), imageInput: inputs.includes("image") } : {}),
@@ -87,7 +123,7 @@ function decode(row: Row, id: string, key: string): DiscoveredModel {
   };
 }
 
-export function parseListing(body: unknown, key: string): DiscoveryResult {
+export function parseListing(body: unknown, key: string, apiFormat: string): DiscoveryResult {
   const envelope = record(body);
   const data = envelope?.data;
   if (
@@ -102,10 +138,9 @@ export function parseListing(body: unknown, key: string): DiscoveryResult {
   for (const value of data) {
     const row = record(value);
     const id = row?.id;
-    if (!row || typeof id !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(id)) continue;
-    if (id.includes(key) || seen.has(id) || Object.hasOwn(Object.prototype, id)) continue;
+    if (!row || !validId(id, key) || seen.has(id)) continue;
     seen.add(id);
-    entries.push(decode(row, id, key));
+    entries.push(decode(row, id, key, apiFormat));
   }
   // 空目录是有效结果；全是坏行不能冲掉上次成功的同作用域目录。
   return data.length && !entries.length ? { ok: false, code: "invalid" } : { ok: true, entries };

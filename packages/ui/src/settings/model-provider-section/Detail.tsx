@@ -841,7 +841,7 @@ export function ModelProviderSectionDetail({
     // 仅展示预设模板声明的入口，不根据地址猜测自定义 Provider 的 Key 控制台。
     // 相同模板的实例共用一个详情位置；用实例身份重建卡片，避免 effect 同步前暴露上一份 Key 或候选。
     <InlineEditableProviderCard
-      key={customProvider.templateId === "deepseek" ? customProvider.providerId : undefined}
+      key={customProvider.providerId}
       provider={customProvider}
       onSave={onSave}
       {...modelEditingProps}

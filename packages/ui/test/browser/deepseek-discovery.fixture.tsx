@@ -12,12 +12,23 @@ const locale =
   requestedLocale === "zh-CN" || requestedLocale === "ja-JP" ? requestedLocale : "en-US";
 document.documentElement.className =
   locale === "zh-CN" ? "light theme-zai-light" : "dark theme-zai-dark";
+const official = params.has("official");
+const initialBase = official
+  ? "https://api.deepseek.com/anthropic"
+  : "https://catalog.invalid/team/v1/";
+const initialFormat = official ? "anthropic-messages" : "openai-responses";
 // 模拟 Host 的订阅取消：cancelModelDiscovery 必须真正中止在途请求，
 // 而不是只通知一个旁路端点。
 const pending = new Map<string, AbortController>();
 const service: Pick<IProviderSettingsService, "discoverModels" | "cancelModelDiscovery"> = {
   async discoverModels(input) {
-    if (input.providerId !== "instance" || input.apiKey !== "synthetic-current")
+    if (
+      input.providerId !== "instance" ||
+      input.apiKey !== "synthetic-current" ||
+      input.baseUrl !== initialBase ||
+      input.apiFormat !== initialFormat ||
+      input.keyScope !== "synthetic-target"
+    )
       throw new Error("wrong scope");
     const controller = new AbortController();
     pending.set(input.requestId, controller);
@@ -52,10 +63,14 @@ const service: Pick<IProviderSettingsService, "discoverModels" | "cancelModelDis
     });
   },
 };
-const services = { providerSettingsService: service } as unknown as IServiceAccessor;
+const services = {
+  providerSettingsService: params.has("legacy") ? {} : service,
+} as unknown as IServiceAccessor;
 
 function Fixture() {
   const [key, setKey] = useState("");
+  const [baseUrl, setBaseUrl] = useState(initialBase);
+  const [apiFormat, setApiFormat] = useState(initialFormat);
   const [saved, setSaved] = useState(["preexisting"]);
   return (
     <ServiceProvider services={services}>
@@ -66,11 +81,24 @@ function Fixture() {
           value={key}
           onChange={(event) => setKey(event.target.value)}
         />
+        <input
+          aria-label="Synthetic base"
+          value={baseUrl}
+          onChange={(event) => setBaseUrl(event.target.value)}
+        />
+        <input
+          aria-label="Synthetic format"
+          value={apiFormat}
+          onChange={(event) => setApiFormat(event.target.value)}
+        />
         <ModelDiscovery
+          providerName="Test catalog"
+          templateId={official ? "deepseek" : undefined}
           draft={{
             providerId: "instance",
-            apiFormat: "anthropic-messages",
-            baseUrl: "https://api.deepseek.com/anthropic",
+            apiFormat,
+            baseUrl,
+            keyScope: "synthetic-target",
             apiKey: key,
           }}
           existingIds={saved}

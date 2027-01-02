@@ -757,10 +757,14 @@ nodes:
 
   - id: "capability.deepseek-model-discovery"
     kind: "capability"
-    label: "Personal DeepSeek model discovery"
-    aliases: ["获取模型", "DeepSeek 模型发现", "DeepSeek model listing"]
+    label: "Personal provider model discovery"
+    aliases: ["获取模型", "自定义供应商模型发现", "Responses 模型列表", "DeepSeek 模型发现", "DeepSeek model listing"]
     docs: ["docs/specs/deepseek-model-discovery.md"]
     codeSeeds:
+      - symbol: "InlineEditableProviderCard"
+        file: "packages/ui/src/settings/model-provider-section/InlineEditableProviderCard.tsx"
+      - symbol: "ProviderModelsSection"
+        file: "packages/ui/src/settings/model-provider-section/ProviderCardSections.tsx"
       - symbol: "ModelDiscovery"
         file: "packages/ui/src/settings/model-provider-section/discovery/index.tsx"
       - symbol: "useModelDiscovery"
@@ -5705,7 +5709,7 @@ edges:
     to: "surface.provider-settings"
     type: "previews-draft-candidates-in"
     rank: "must-inspect"
-    condition: "Personal DeepSeek instances only; do not reuse a previous origin's credentials."
+    condition: "Personal API-key instances, including new custom providers. Bind credentials to the current API root; never redirect a gateway key to the official catalog."
   - from: "capability.deepseek-model-discovery"
     to: "capability.provider-registry"
     type: "adds-confirmed-members-through"

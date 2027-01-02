@@ -9,6 +9,7 @@ import {
 import type { ModelConnectivityResult } from "@zcode/shared";
 import {
   isApiKeyAccess,
+  providerCredentialScope,
   type ProviderApiType,
   type SavePersonalModelDraftInput,
 } from "@zcode/provider";
@@ -18,8 +19,7 @@ import { Switch } from "@/components/ui/switch.js";
 import { ControlHintTooltip } from "@/ControlHintTooltip.js";
 import { isImeComposingKeyEvent } from "@/lib/imeComposition.js";
 import {
-  connectionOrigin,
-  deepSeekConnectionBlock,
+  providerConnectionBlock,
   resolvePendingProviderDraftSave,
   type ProviderDraftValues,
 } from "./ProviderDraftSave.js";
@@ -239,6 +239,7 @@ export function InlineEditableProviderCard({
     apiFormat: provider.config.api?.type ?? "anthropic-messages",
     baseUrlValue: provider.config.api?.baseUrl ?? "",
     apiKeyValue: getProviderFormApiKey(provider),
+    keyScope: providerCredentialScope(provider.config.api?.baseUrl ?? ""),
   });
 
   useEffect(() => {
@@ -270,7 +271,7 @@ export function InlineEditableProviderCard({
     syncField("baseUrlValue", resolvedBaseUrl, setBaseUrlValue);
     syncField("apiKeyValue", resolvedApiKey, setApiKeyValue);
     if (!dirtyProviderFieldsRef.current.has("apiKeyValue")) {
-      draftRef.current.keyOrigin = connectionOrigin(resolvedBaseUrl);
+      draftRef.current.keyScope = providerCredentialScope(resolvedBaseUrl);
     }
   }, [provider]);
 
@@ -525,7 +526,7 @@ export function InlineEditableProviderCard({
   const handleApiKeyValueChange = useCallback(
     (value: string) => {
       markDraftDirty("apiKeyValue");
-      draftRef.current.keyOrigin = connectionOrigin(draftRef.current.baseUrlValue);
+      draftRef.current.keyScope = providerCredentialScope(draftRef.current.baseUrlValue);
       draftRef.current.apiKeyValue = value;
       setApiKeyValue(value);
       scheduleIdleDraftSave();
@@ -633,7 +634,7 @@ export function InlineEditableProviderCard({
       // 连接测试曾把 Renderer 模型快照交给外层重新保存，绕过了模型草稿的
       // revision 边界。现在只 flush 本卡片唯一的 Provider 草稿；Service 会等待同一 Provider
       // 操作队列和 Registry 刷新完成，再按正式 providerId/modelId 创建 Model。
-      const blocked = deepSeekConnectionBlock(provider, draftRef.current);
+      const blocked = providerConnectionBlock(provider, draftRef.current);
       if (blocked) {
         return {
           success: false,
@@ -857,29 +858,6 @@ export function InlineEditableProviderCard({
           />
         ) : null}
 
-        {provider.templateId === "deepseek" &&
-        provider.config.group === "standard-personal" &&
-        provider.config.access?.type === "api-key" &&
-        onAddPersonalModel ? (
-          <ModelDiscovery
-            draft={{
-              providerId: provider.providerId,
-              baseUrl: baseUrlValue,
-              apiFormat,
-              apiKey: apiKeyValue,
-            }}
-            blocked={deepSeekConnectionBlock(provider, {
-              baseUrlValue,
-              apiKeyValue,
-              keyOrigin: draftRef.current.keyOrigin,
-            })}
-            existingIds={provider.models.map((model) => model.modelId)}
-            onAdd={(modelId, config) =>
-              onAddPersonalModel(provider.providerId, modelId, config, true)
-            }
-          />
-        ) : null}
-
         <ProviderModelsSection
           // 不同 Provider 可以有同名模型；不能复用上一供应商的打开中草稿和版本。
           key={provider.providerId}
@@ -892,6 +870,32 @@ export function InlineEditableProviderCard({
           onModelCommit={handleModelCommit}
           onModelEnabledChange={handleModelEnabledChange}
           onDeleteModel={handleDeleteModel}
+          discoveryAction={
+            provider.config.group === "standard-personal" &&
+            provider.config.access?.type === "api-key" &&
+            onAddPersonalModel ? (
+              <ModelDiscovery
+                providerName={nameValue.trim() || providerDisplayName}
+                templateId={provider.templateId}
+                draft={{
+                  providerId: provider.providerId,
+                  baseUrl: baseUrlValue,
+                  apiFormat,
+                  apiKey: apiKeyValue,
+                  keyScope: draftRef.current.keyScope,
+                }}
+                blocked={providerConnectionBlock(provider, {
+                  baseUrlValue,
+                  apiKeyValue,
+                  keyScope: draftRef.current.keyScope,
+                })}
+                existingIds={provider.models.map((model) => model.modelId)}
+                onAdd={(modelId, config) =>
+                  onAddPersonalModel(provider.providerId, modelId, config, true)
+                }
+              />
+            ) : null
+          }
           onAddModel={handleAddModel}
           onReorderModelIds={onReorderModelIds ? handleReorderModelIds : undefined}
           settingsRevision={settingsRevision ?? 0}

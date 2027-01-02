@@ -5,6 +5,8 @@ export interface DiscoveryRequest {
   readonly baseUrl: string;
   readonly apiFormat: string;
   readonly apiKey: string;
+  /** API root when this key was entered. Required for an unsaved target; never a fetch URL. */
+  readonly keyScope?: string;
 }
 
 export interface DiscoveredModel {

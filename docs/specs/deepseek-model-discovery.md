@@ -1,45 +1,43 @@
-# R4 · DeepSeek 官方模型发现（M1）
+# R4 · 自定义供应商模型发现（M3，取代 M1 官方专属范围）
 
-状态：已确认范围，以当前提交的 Windows 验证步骤为验收依据。不改会话协议、默认选择、模型执行或配置格式。参考 [官方列表](https://api-docs.deepseek.com/zh-cn/api/list-models/)、[现有输入框](../settings-model-provider-api-key-input.md)、[Provider 用例](../model-provider-regression-case-catalog.md) 和 [重启边界](../testing/model-provider-restart-connection-e2e-cases.md)。
+确认范围：普通无模板与模板创建的个人 API Key 实例；优先验收新供应商 + Responses。仅改展示、候选来源、草稿校验与确认添加，不改配置格式、会话协议、默认选择、模型执行、登录或升级。历史路径和模块 ID 保留。参考 [DeepSeek 列表](https://api-docs.deepseek.com/zh-cn/api/list-models/)、[回归目录](../model-provider-regression-case-catalog.md)、[重启边界](../testing/model-provider-restart-connection-e2e-cases.md)。
 
-## 影响与决定
+## 影响与唯一所有者
 
-交接 §5、§7.1 和本轮 M1 决定：改变设置的展示、候选来源、草稿校验及确认添加行为，不改变文件存储、自动化或会话选择。新仓库无此功能；从同源旧 M1 按文件复用。没有待确认的首版交互语义。多协议、网关探测、后台刷新、缓存、隐藏模型和真实对话均不进入此次验收。
-
-| 入口与范围 | 数据与草稿所有者 | 准入、命令、结果与隔离 |
+| 入口 / 关系 | 草稿与权威来源 | 准入和效果 |
 | --- | --- | --- |
-| 必查：设置 → 个人 DeepSeek 卡片（桌面、Web/窄屏） | `Detail` → `InlineEditableProviderCard` 从当前实例加载地址、协议、Key，既有字段仍独立自动保存 | 只有 `deepseek` 模板、`standard-personal`、`api-key` 及模型添加入口才挂载。输入、失焦、挂载不触发列表请求。换源时旧 Key、隐藏头不得跟随保存或测试；切换实例不复用旧草稿。 |
-| 必查：获取模型弹窗 | `ModelDiscovery` → `useModelDiscovery` 临时保存选择、结果、代次；活跃 ServiceProvider 提供当前环境服务 | 没有有效 Key、非官方地址或协议、危险换源时禁用并给出原因；加载、取消、刷新、空列表、错误、过期结果、单选/全选与部分失败有独立状态。缺少服务时提示手动添加。 |
-| 必查：手工添加与确认所选 | `ModelProviderSection` → `useModelProviders` → `IProviderSettingsService` → `ProviderSettingsFacade` → `ProviderConfigService` | 复用 `addPersonalModel` 及既有队列，按 providerId + modelId 校验当前成员关系，串行等待；失败不撤销成功项，重试仅余项。个人层为唯一写入，既有模型和隐藏字段不被远端替换。 |
-| 应查：对话选择器 | 有效配置 → Registry → 目标 Host 的 ModelSelection 视图 | 重新打开、切换会话、重启后完整且启用的已加模型可选；不自动切换当前任务，不用发现成功代替连接测试。 |
-| 不变量：其他入口与交付 | 账号、Coding Plan、自动化、子代理、执行中模型不读发现结果 | 不自行复制到远端，不建立第二条持久化或会话重放路径。保留 `desktop-continuous` / `web-remote-replayable`、workspaceIdentity、owner/lease。 |
+| 必查：设置 → 添加供应商 → 新供应商，及现有自定义卡片（Desktop、Web/手机） | `ProviderTemplatePicker → ModelProviderSection → createPersonalProvider` 创建真实实例；`Detail → InlineEditableProviderCard` 按实例隔离当前连接草稿，继承和字段自动保存仍由现有流程管理 | `standard-personal` + `api-key` + 可添加模型，不要求模板、已有模型或可执行状态。`ProviderModelsSection` 标题内依次「获取模型」「+ 添加模型」。缺地址、Key、协议未适配或危险换源时获取按钮可见、禁用并说明；手动入口独立。 |
+| 必查：候选弹窗 | `ModelDiscovery → useModelDiscovery → 当前 ServiceProvider`；只保存临时选择、查询结果和代次，不写全局 Store | 点击前展示请求目标，弹窗显示名称、域名、协议；仅点击或刷新查询，支持加载、取消、空、错误、按 ID/名称搜索、单/多选、全选筛选内可选项、清空、已选总数与已添加标记。缺少服务提示手动添加。 |
+| 必查：确认所选 | `useModelProviders → IProviderSettingsService → ProviderSettingsFacade → ProviderConfigService` | 复用 `addPersonalModel` 及现有队列，按 providerId + 原样 modelId 检查成员，逐项串行；成功不撤销，单项失败继续，列出各项结果并仅重试余项。不得覆盖已有手工配置、隐藏字段、顺序或启用状态。 |
+| 应查：聊天选择器 | 个人配置 → Registry → 当前 Host 的 ModelSelection 视图 | 完整启用的成员可选，重启保留，未选候选不落盘；不自动切换当前任务，发现不代替连接测试。 |
+| 不变量 | 账号、Coding Plan、自动化、子代理和执行中模型不消费候选 | 保留 `desktop-continuous` / `web-remote-replayable`，按既有 Environment、workspaceIdentity、remoteSessionId、owner/lease 隔离；无新会话重放、迁移或缓存。 |
 
-图谱增量：`capability.deepseek-model-discovery` 关联 `surface.provider-settings` 和 `capability.provider-registry`。本地没有 codegraph CLI/索引；以上由当前树的直接调用点和二跳上下游手工追踪，不声称已执行图索引分析。旧图未描述该新增功能，不把静态可达当作其他入口需改动的理由。
+图谱沿用 `capability.deepseek-model-discovery`，更新别名、种子及 `surface.provider-settings` 条件，保留 `capability.provider-registry` 写入边。无本地 codegraph 索引，按上述真实调用点向上下游追踪两跳；测试仅作为证据。
 
-## 只读请求与写入时序
+## 时序与安全契约
 
 ```text
-用户点击 → Hook(当前草稿、独立 requestId) → 当前 ProviderRuntime 的发现适配器
-   ├─ 校验真实实例 + 草稿 → 复用同作用域在途请求或新建 → Host 网络 → 官方 /models
-   │     └─ 响应大小限制 → 纯解析/过滤 → 候选 DTO 或稳定错误码 → 仅本代显示
-   ├─ 关闭/改草稿/切换环境 → 立即隐藏并取消订阅，最后一个离开即中止；销毁全部中止
-   └─ 用户确认添加 → 既有个人模型写路径 → Registry → 配置视图/对话选择器
+用户点击 → Hook(实例、当前未保存草稿、requestId) → 当前 ProviderRuntime 的发现服务
+  ├─ 读取真实实例 → 重算合法协议/端点并检查凭据绑定 → 同范围共享在途查询或新建
+  │    └─ Host 网络 → GET → 限流/限长解析 → 临时候选 DTO 或稳定错误码 → 只显示当前代
+  ├─ 关闭/换实例、服务、地址、协议、Key 或准入状态 → 立即隐藏、取消订阅，末位离开即中止
+  └─ 确认添加 → 现有个人模型写入 → 更新 Registry → 设置/聊天选择器
 ```
 
-- 服务公开可选 `discoverModels({requestId, providerId, apiFormat, baseUrl, apiKey})` 与 `cancelModelDiscovery(requestId)`；销毁不暴露为 RPC。服务仅读取真实实例检查资格，不能把网关的已保存 Key 当官方 Key。仅 `anthropic-messages`、`https://api.deepseek.com/anthropic`（允许末尾单斜线）。固定 `GET https://api.deepseek.com/models`，只送当前 Bearer 和 Accept；沿用 Host 网络，不走账号登录封装，不跟重定向、带 Cookie、用户头或持久化列表。错误不含原始响应/异常；日志、遥测及快照不得记录凭据。
-- 每环境同实例、固定协议及目标、同凭据共享查询，不使用明文凭据缓存键。最多 4 个查询、每个 8 个订阅；requestId 不重复，取消幂等。5 秒总截止（包括配置和流读取），1 MiB 上限，最多 512 行。变更服务、实例、地址、协议、密钥或准入状态使旧结果失效；同作用域失败可显示过期结果但禁加，成功刷新重新选。保存时防重入，换作用域停止后续写，已发出的单项按真实服务结果处理。
-- 模型 ID 是主键，首个有效项优先，非法、危险属性名和凭据回显过滤；远端文本只作纯文本。正安全整数容量且输出小于窗口，模态与推理强度按白名单或受限文本解析。Messages 声明需有合法系统提示与工具更新策略才算已知；缺少能力显示未知，ID-only 可添加，明确不支持文本或 Messages 时禁选。仅对协议匹配的新成员写可表示的上下文、图片输入、系统提示更新和最大输出上限；推理档位、名称、工具更新等只展示。不把最大输出当每次请求预留，不生成执行表达式。已有个人覆盖优先，随后使用可信元数据、内置规则、原有默认值。
+- RPC `discoverModels` 只接收当前草稿、实例与请求标识，不接收任意请求方法、最终 URL、认证头或响应链接；`cancelModelDiscovery` 幂等，销毁不暴露。Host 按真实个人实例而非 UI 传入的模板判定。新地址需显式绑定当前草稿目标，禁止转用保存的旧 Key 或隐藏头；校验到 API 根路径而不仅是 origin，尾斜线等价。失焦、闲时、切换、启用和测试均不可绕过。查询本身不 flush 连接，不改设置 revision，原输入自动保存与之独立。
+- 公网 HTTPS；拒绝 URL 用户信息、查询串、片段、非法或歧义路径、明文 HTTP、本机和私网地址。直连在实际连接时约束 DNS，显式代理沿用 Host 代理/CA，代理负责其远端 DNS 策略。只发 Accept 和指定认证，不走账号中间件，不附用户头、Cookie，不跟随跳转、不探测别的地址。日志、遥测、错误、快照不得记录密钥、请求体或上游原文。非法输入、401/403、404、429、5xx、网络、超时和非法响应有可操作的本地化提示。
+- OpenAI Chat Completions 与 Responses 共用 Bearer：去尾斜线、完整 `/responses` 或 `/chat/completions` 后缀后接 `/models`，保留 `/v1` 和任意合法前缀；已有 `/models` 不重复；裸域名请求 `/models`，404 提示检查 `/v1`，不自动回退。Messages 去 `/messages`，保留或补 `/v1`，请求 `/v1/models`，用 `x-api-key` 与 `anthropic-version: 2023-06-01`。仅 `deepseek` 模板 + 官方 `https://api.deepseek.com/anthropic` + Messages 走官方 `/models` 和 Bearer；第三方地址永不改投官方。
+- 同环境、实例、协议、标准化目标与凭据才可合并；凭据不作为明文缓存键。最多 4 个查询、每个 8 个订阅；拒绝重复 requestId，5 秒总截止（含配置和读流），1 MiB、512 行。刷新失败可显示同作用域过期目录但禁加，成功刷新重选。保存防重入，切换范围停止后续提交，已发单项以服务结果为准。
+- 接受 `data: [{id,...}]`，可选 `object: "list"`。允许分段 ID 如 `vendor/model:free`，按原 ID 去重，过滤非法、危险属性名及凭据回显；名称等只作纯文本。逐字段校验上下文、最大输出、模态、推理及协议能力；容量为正安全整数、输出小于窗口。缺元数据或只有 ID 可选，明确不支持当前协议或文本才禁选；不从 Messages 推断 Responses、工具或图片支持。只给新模型应用可安全映射的事实，未知项沿用智能匹配和默认，允许后续编辑。
 
-## 已接受用例与证据入口（不是已通过）
+## 已接受场景（不是通过记录）
 
-| ID | 准备 → 操作 → 断言 | 证据入口 |
+| M3 / 原回归 | 准备 → 操作 → 断言 | 证据入口 |
 | --- | --- | --- |
-| D01 | 个人实例 + 未保存假 Key → 点击 → 仅正确 GET、认证头、地址及协议不变；无 Key、错协议、错模板、错源或隐藏头换源不发送旧凭据 | transport smoke、Electron 代理、浏览器 |
-| D02 | ID-only、重复、非法字段、能力冲突、空、超限、恶意文字 → 标准化 → 无越权推断、无回显、兼容提示、过期禁加 | transport smoke、浏览器 |
-| D03 | 401/403、404、429、5xx、重定向、断网、超时、畸形流 → 脱敏且可重试 → 不修改原有列表 | transport smoke、浏览器 |
-| D04 | 多订阅、重复 ID、不同 Key、晚到响应、退出/切环境 → 只取消己方、过期不展示、最后离开中止、超限拒绝 | transport smoke、浏览器 |
-| D05 | 已有、未选、明确不兼容和两项新增 → 全选、部分失败、重试 → 仅余项提交，手动参数保留，取消不新增 | 浏览器、临时 Host 配置 |
-| D06 | 隔离个人配置 → 保存、重建 Host、检查选择视图 → 成员唯一、原手工覆盖不变、未选项缺席、无后台查询 | Host restart；桌面冷启动和会话切换另验 |
-| D07 | 桌面英文深色、窄屏中文浅色和第三语言 → 键盘打开、Esc 退出、查看长字段和错误 → 无截断泄密、不露翻译 key | 浏览器场景；实机另验 |
+| C01、08、09、15 / D01、06 | Electron 真正点击添加供应商 → 无模板 → 假 `/v1`、Responses、假 Key → 标题按钮，点击前零请求 → 代理内存核验 GET、精确域名、路径和当前 Bearer → 返回 ID 列表 → 搜索、多选、确认 → 聊天可选 → 保留配置重启仍可选；切换第二实例不串 Key | Windows 隔离 Electron + Host 重启 |
+| C02–04、07、10 / D01 | Chat、Messages、官方及改址网关、斜线和前缀 → 切换目标/密钥 → 验证认证方式、旧凭据/隐藏头拒发和无回退 | 模拟传输、官方 Electron 回归 |
+| C05、06、12、13 / D02 | ID-only、斜线、重复、无效字段、已有手动覆盖 → 列出并确认 → 原 ID 往返、参数不被覆盖，未知可选 | Host、浏览器、Electron |
+| C11、14、16 / D05、07 | 搜索、多选、取消、手动添加、模拟中间项失败 → 取消不写，后项仍保存，重试仅失败项；桌面/窄屏、深浅色、键盘和第三语言回退 | 浏览器、Electron |
+| C17–18 / D03、04 | 认证失败、404、限流、服务异常、畸形/超长响应、重定向、超时、并发、取消读流、改草稿后晚到 → 可解释且脱敏、旧目录不污染、不改模型 | 模拟传输、浏览器 |
 
-测试仅用假密钥、代理假列表、隔离目录和回放。D01 还需在两张个人卡片间切换，检查无 Key 实例不继承上一张卡的 Key；本用例代理拒绝未匹配请求，错误路径不能穿透代理访问真实上游。D04 需覆盖读流中途取消以及服务取消无效时的迟到成功。真实调用、账户内容、Windows 产品构建不在本地执行。回退：仅撤销 M1 对应变更，恢复原手动入口；已添加项仍为标准个人模型，不删配置、不改原始会话。
+仅假凭据、拦截未命中请求的代理、隔离目录及回放。Google、明文/内网发现、自动查询、跨地址重试、任意分页链接、真实聊天与费用不在此次范围。候选门禁必须同时验证官方与无模板两条指定 Electron 用例，不得缺失/重复/跳过。回退只撤销 M3 变更，已确认添加的仍为标准个人成员，不删配置、不改会话。

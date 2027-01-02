@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { access, readFile } from "node:fs/promises";
 import test from "node:test";
 import { parse } from "yaml";
+import { checkReplay } from "./candidate-artifacts.mjs";
 
 const root = new URL("../../", import.meta.url);
 const yaml = await readFile(new URL(".github/workflows/windows-x64.yml", root), "utf8");
@@ -102,7 +103,7 @@ test("I04: read-only, pinned toolchain in both clean jobs; no credentials or ext
   }
 });
 
-test("I04: every unskipped M1+M2 gate and the actual replay must pass before handing off the SHA", async () => {
+test("I04: verify both M3 cases on pushes and require all gates before handing off the SHA", async () => {
   const { steps } = verify;
   const replay = steps.find((step) => step.id === "replay");
   const required =
@@ -113,8 +114,24 @@ test("I04: every unskipped M1+M2 gate and the actual replay must pass before han
     replay.env.ZCODE_E2E_SPEC,
     "./test/e2e/settings/providers/deepseek-model-discovery.test.ts",
   );
-  assert.ok(replay.run.includes(`test:e2e:serial --spec ${replay.env.ZCODE_E2E_SPEC}`));
-  await access(new URL(replay.env.ZCODE_E2E_SPEC, new URL("packages/desktop/", root)));
+  assert.equal(replay.env.CANDIDATE, "${{ inputs.candidate_build }}");
+  assert.equal(replay.env.ZCODE_E2E_ARTIFACT_DIR, "${{ runner.temp }}/m3-replay");
+  // 不能只在手动出包步骤检查报告；push 和显式回放也必须在 WDIO 成功后逐条核对。
+  assert.deepEqual(replay.run.trim().split("\n"), [
+    `pnpm --dir packages/desktop run test:e2e:serial --spec ${replay.env.ZCODE_E2E_SPEC}`,
+    "if ($LASTEXITCODE) { exit $LASTEXITCODE }",
+    "node scripts/redbox/candidate-artifacts.mjs replay",
+    "if ($LASTEXITCODE) { exit $LASTEXITCODE }",
+  ]);
+  const spec = await readFile(
+    new URL(replay.env.ZCODE_E2E_SPEC, new URL("packages/desktop/", root)),
+    "utf8",
+  );
+  const cases = Array.from(spec.matchAll(/^\s*it\(\s*"([^"]+)"/gm), ([, title]) =>
+    JSON.stringify({ title, passed: true, status: "passed" }),
+  );
+  assert.equal(cases.length, 2);
+  checkReplay(cases.join("\n"));
   const gate = steps.find((step) => step.id === "verified");
   assert.equal(gate.if, manual);
   assert.equal(verify.outputs.verified_sha, "${{ steps.verified.outputs.sha }}");
@@ -171,11 +188,11 @@ test("I04: every unskipped M1+M2 gate and the actual replay must pass before han
     .filter((s) => s.id)
     .map((s) => `\${{ steps.${s.id}.outcome }}`);
   assert.deepEqual(gate.env.OUTCOMES.split(/(?<=\}\}) /), outcomes);
-  assert.ok(gate.run.includes(`(success ){${outcomes.length - 1}}success`));
-  assert.match(
-    gate.run,
-    /success.+candidate-artifacts\.mjs replay.+LASTEXITCODE.+sha=\$env:GITHUB_SHA/s,
-  );
+  assert.equal(outcomes.length, 17);
+  assert.deepEqual(gate.run.trim().split("\n"), [
+    String.raw`if ($env:OUTCOMES -cnotmatch '\A(success ){16}success\z') { throw 'A mandatory gate did not run successfully' }`,
+    '"sha=$env:GITHUB_SHA" >> $env:GITHUB_OUTPUT',
+  ]);
 });
 
 test("I05: manual same-SHA handoff, rebuild Redbox then audit and upload exactly the candidate set", () => {
@@ -186,7 +203,9 @@ test("I05: manual same-SHA handoff, rebuild Redbox then audit and upload exactly
       "(github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/redbox-identity') && " +
       "needs.verify.result == 'success' && needs.verify.outputs.verified_sha == github.sha && inputs.source_commit == github.sha",
   );
-  assert.deepEqual(candidate.env, { ZCODE_REDBOX_IDENTITY: "1", ZCODE_PRODUCT_VERSION: "1.0.0" });
+  assert.deepEqual(candidate.env, { ZCODE_REDBOX_IDENTITY: "1", ZCODE_PRODUCT_VERSION: "1.0.1" });
+  assert.match(config.on.workflow_dispatch.inputs.candidate_build.description, /Redbox 1\.0\.1\b/);
+  assert.doesNotMatch(yaml, /\b1\.0\.0\b/);
   assert.equal(config.env.SOURCE_COMMIT, "${{ inputs.source_commit }}");
   assert.equal(
     candidate.steps.every((s) => !s.if),
@@ -201,6 +220,10 @@ test("I05: manual same-SHA handoff, rebuild Redbox then audit and upload exactly
   assert.match(upload.uses, /^actions\/upload-artifact@/);
   assert.equal(upload.with["if-no-files-found"], "error");
   assert.equal(upload.with["retention-days"], 7);
+  assert.equal(
+    upload.with.name,
+    "ZCode-Redbox-1.0.1-Win-x64-unsigned-candidate-${{ github.sha }}-${{ github.run_attempt }}",
+  );
   assert.equal(
     upload.with.path.trim(),
     "${{ steps.files.outputs.zip }}\n${{ steps.files.outputs.setup }}\n${{ steps.files.outputs.manifest }}\n${{ steps.files.outputs.sums }}",

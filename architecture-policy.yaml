@@ -2,6 +2,13 @@ version: 1
 
 # 存量模块先标记为 legacy；新模块或完成迁移的模块设置 managed: true。
 modules:
+  - id: provider-discovery-target
+    roots: [packages/provider/src/discovery]
+    managed: true
+    requires: []
+    publicEntrypoints: [index.ts, contract.ts]
+    layers: {contract: contract.ts, domain: .}
+    owner: model-provider
   - id: deepseek-discovery
     roots: [packages/services/src/model-provider/discovery]
     managed: true

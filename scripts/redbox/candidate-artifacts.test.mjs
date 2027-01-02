@@ -1,4 +1,4 @@
-// M2 I04–05: synthetic admission, embedded metadata and report records only; no packaging.
+// M3 I04–05: synthetic admission, embedded metadata and report records only; no packaging.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
@@ -7,6 +7,7 @@ import {
   checkCandidateSource,
   checkEmbeddedMetadata,
   checkReplay,
+  checkReplaySource,
   checkZipListing,
   createCandidateReport,
   describeFile,
@@ -23,7 +24,7 @@ const source = {
 };
 const metadata = {
   appVersion: "4.2.0",
-  productVersion: "1.0.0",
+  productVersion: "1.0.1",
   productFlavor: "redbox",
   minCompatibleVersion: "4.2.0",
   buildCommitId: commit,
@@ -32,7 +33,7 @@ const metadata = {
 const pkg = {
   name: "zcode-redbox-1512711852",
   productName: "ZCode Redbox",
-  version: "1.0.0",
+  version: "1.0.1",
   zcodeProductFlavor: "redbox",
 };
 
@@ -60,23 +61,62 @@ test("I04: only manual, exact full SHA on this Fork's selected branch", () => {
     assert.throws(() => checkCandidateSource({ ...source, ...override }));
 });
 
-test("I04: a skipped or absent WDIO case is not a successful replay", () => {
-  const result = {
+test("I04: push checks replay evidence without gaining candidate admission", () => {
+  const push = { ...source, GITHUB_EVENT_NAME: "push", SOURCE_COMMIT: "" };
+  for (const branch of ["feature/model-discovery", "feature/redbox-identity"]) {
+    const env = { ...push, GITHUB_REF: `refs/heads/${branch}` };
+    assert.equal(checkReplaySource(env), commit);
+    assert.throws(() => checkCandidateSource(env));
+  }
+  for (const patch of [
+    { GITHUB_EVENT_NAME: "pull_request" },
+    { GITHUB_REF: "refs/heads/main" },
+    { GITHUB_REPOSITORY_ID: "1" },
+    { GITHUB_REPOSITORY_OWNER_ID: "2" },
+    { GITHUB_SHA: commit.slice(0, 8) },
+    { CANDIDATE: "true" },
+  ])
+    assert.throws(() => checkReplaySource({ ...push, ...patch }));
+  assert.equal(checkReplaySource({ ...source, CANDIDATE: "false", SOURCE_COMMIT: "" }), commit);
+  assert.equal(checkReplaySource({ ...source, CANDIDATE: "true" }), commit);
+  assert.throws(() => checkReplaySource({ ...source, CANDIDATE: "true", SOURCE_COMMIT: "" }));
+});
+
+test("M3: require both named Electron cases exactly once with successful WDIO results", () => {
+  const official = {
     title:
       "does not reuse a gateway key, discovers with the draft key and keeps manual add available",
     passed: true,
     status: "passed",
   };
-  assert.doesNotThrow(() => checkReplay(JSON.stringify(result) + "\r\n"));
-  for (const bad of [
-    "",
-    "{}",
-    "not-json",
-    ...[{ status: "skipped" }, { passed: false }, { title: "another spec" }].map((p) =>
-      JSON.stringify({ ...result, ...p }),
-    ),
-  ]) {
+  const custom = {
+    ...official,
+    title:
+      "discovers and persists selected models on a new template-free Responses provider without sharing credentials",
+  };
+  const report = (...rows) => rows.map((row) => JSON.stringify(row)).join("\r\n") + "\r\n";
+  checkReplay(report(official, custom));
+  checkReplay(report(custom, official));
+  for (const bad of ["", "{}", "not-json", report(custom, official, custom)]) {
     assert.throws(() => checkReplay(bad));
+  }
+  for (const [first, second] of [
+    [official, custom],
+    [custom, official],
+  ]) {
+    assert.throws(() => checkReplay(report(first)));
+    assert.throws(() => checkReplay(report(first, first)));
+    for (const patch of [
+      { title: "another spec" },
+      { status: "skipped" },
+      { status: "pending" },
+      { status: "failed" },
+      { status: undefined },
+      { skipped: true },
+      { passed: false },
+      { passed: "true" },
+    ])
+      assert.throws(() => checkReplay(report(first, { ...second, ...patch })));
   }
 });
 
@@ -87,6 +127,7 @@ test("I05: reject stale or missing build identity in app.asar, even if the exter
     { productName: "ZCode" },
     { productName: undefined },
     { version: "4.2.0" },
+    { version: "1.0.0" },
     { zcodeProductFlavor: "production" },
   ]) {
     assert.throws(() => checkEmbeddedMetadata({ ...pkg, ...patch }, metadata, metadata, commit));
@@ -94,8 +135,8 @@ test("I05: reject stale or missing build identity in app.asar, even if the exter
   for (const patch of [
     { buildCommitId: commit.slice(0, 8) },
     { buildCommitId: commit.slice(0, 39) + "0" },
-    { appVersion: "1.0.0" },
-    { productVersion: "1.0.1" },
+    { appVersion: "1.0.1" },
+    { productVersion: "1.0.0" },
     { productFlavor: "preview" },
     { minCompatibleVersion: "" },
   ]) {
@@ -130,6 +171,8 @@ test("I05: stream size/hash, fail missing files; no paths, updater or signing in
   assert.equal(report.automaticInstall, false);
   assert.equal(report.candidate, true);
   assert.equal(report.sourceCommit, commit);
+  assert.equal(report.productVersion, "1.0.1");
+  assert.equal(report.appVersion, "4.2.0");
   assert.equal(report.appId, "io.github.zcodefork1512711852.redbox");
   assert.deepEqual(report.files, [record]);
   assert.ok(!JSON.stringify(report).includes(import.meta.dirname));

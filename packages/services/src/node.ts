@@ -1782,7 +1782,7 @@ export function createLocalServices(options: {
     | Pick<IZCodeAgentService, "testModelConnectivity">
     | undefined;
   const providerRuntime = createProviderRuntimeFromConfigRuntime({
-    discoveryFetch: hostApiNetworkTransport.fetch,
+    discoveryFetch: hostApiNetworkTransport.fetchDiscovery,
     configRuntime: providerConfigRuntime,
     accountSource: accountProviderConfigSource,
     modelSelectionConfiguredDefaultSource,

@@ -19,30 +19,60 @@ const run = promisify(execFile);
 const desktop = resolve(import.meta.dirname, "../../packages/desktop");
 const appId = "io.github.zcodefork1512711852.redbox";
 const productName = "ZCode Redbox";
-const version = "1.0.0";
+const version = "1.0.1";
 
-export function checkCandidateSource(env) {
+function checkRepositorySha(env) {
   assert.equal(env.GITHUB_REPOSITORY_ID, "1512711852");
   assert.equal(env.GITHUB_REPOSITORY_OWNER_ID, "316807651");
+  assert.match(env.GITHUB_SHA, /^[0-9a-f]{40}$/);
+  return env.GITHUB_SHA;
+}
+
+export function checkCandidateSource(env) {
+  const sha = checkRepositorySha(env);
   assert.equal(env.GITHUB_EVENT_NAME, "workflow_dispatch");
   assert.ok(["refs/heads/main", "refs/heads/feature/redbox-identity"].includes(env.GITHUB_REF));
-  assert.match(env.SOURCE_COMMIT, /^[0-9a-f]{40}$/);
-  assert.equal(env.SOURCE_COMMIT, env.GITHUB_SHA, "Candidate must match this run's event SHA");
-  return env.SOURCE_COMMIT;
+  assert.equal(env.SOURCE_COMMIT, sha, "Candidate must match this run's event SHA");
+  return sha;
+}
+
+export function checkReplaySource(env) {
+  // push 没有手动输入的 SOURCE_COMMIT，仅允许核验本次回放，不能进入打包路径。
+  if (env.CANDIDATE === "true") return checkCandidateSource(env);
+  const sha = checkRepositorySha(env);
+  if (env.GITHUB_EVENT_NAME === "push") {
+    assert.ok(
+      ["refs/heads/feature/model-discovery", "refs/heads/feature/redbox-identity"].includes(
+        env.GITHUB_REF,
+      ),
+    );
+  } else {
+    assert.equal(env.GITHUB_EVENT_NAME, "workflow_dispatch");
+    assert.equal(env.CANDIDATE, "false");
+  }
+  return sha;
 }
 
 export function checkReplay(ndjson) {
-  const rows = ndjson
-    .trim()
-    .split(/\r?\n/)
-    .map((line) => JSON.parse(line));
-  assert.equal(rows.length, 1, "Expected exactly one isolated Electron case");
-  assert.equal(
-    rows[0].title,
+  const required = new Set([
     "does not reuse a gateway key, discovers with the draft key and keeps manual add available",
-  );
-  assert.equal(rows[0].status, "passed");
-  assert.equal(rows[0].passed, true);
+    "discovers and persists selected models on a new template-free Responses provider without sharing credentials",
+  ]);
+  const rows = ndjson.trim().split(/\r?\n/);
+  assert.equal(rows.length, required.size, "Expected exactly two isolated Electron cases");
+  for (const line of rows) {
+    let row;
+    try {
+      row = JSON.parse(line);
+    } catch {
+      throw new Error("Invalid Electron result record");
+    }
+    assert.ok(required.delete(row?.title), "Unexpected or duplicate Electron case");
+    assert.ok(
+      row.status === "passed" && row.passed === true && !row.skipped,
+      "Electron case did not pass",
+    );
+  }
 }
 
 function checkMetadata(meta, sha) {
@@ -182,7 +212,7 @@ async function main(mode, env) {
   assert.equal(env.GITHUB_ACTIONS, "true", "Candidate commands are restricted to GitHub Actions");
   assert.equal(process.platform, "win32");
   assert.equal(process.arch, "x64");
-  const sha = checkCandidateSource(env);
+  const sha = mode === "replay" ? checkReplaySource(env) : checkCandidateSource(env);
   const { stdout } = await run("git", ["rev-parse", "HEAD"]);
   assert.equal(stdout.trim(), sha);
   if (mode === "source") {
@@ -191,7 +221,7 @@ async function main(mode, env) {
     return;
   }
   if (mode === "replay") {
-    checkReplay(await readFile(join(env.RUNNER_TEMP, "m1-replay", "test-results.ndjson"), "utf8"));
+    checkReplay(await readFile(join(env.RUNNER_TEMP, "m3-replay", "test-results.ndjson"), "utf8"));
     return;
   }
   assert.ok(mode === "metadata" || mode === "assemble");

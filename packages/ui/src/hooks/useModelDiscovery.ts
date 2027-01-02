@@ -8,19 +8,23 @@ import type {
 } from "@/settings/model-provider-section/discovery/contract.js";
 import type { ModelConfigObject } from "@zcode/provider";
 
-function candidateConfig(model: Candidate): ModelConfigObject {
-  // 只有协议能力完整的记录才可覆盖推荐值。绝不把目录中的原始映射作为执行表达式。
-  if (model.compatibility !== "supported") return {};
+function candidateConfig(model: Candidate, apiFormat: string): ModelConfigObject {
+  // 协议未知不等于字段无效。只投影 Host 已验证、能精确表示的事实；ID-only 沿用推荐配置。
+  const inputFormat = {
+    ...(model.textInput === undefined ? {} : { supportsText: model.textInput }),
+    ...(model.imageInput === undefined ? {} : { supportsImage: model.imageInput }),
+  };
   const properties = {
     ...(model.contextWindow ? { contextWindow: model.contextWindow } : {}),
-    ...(model.imageInput === undefined ? {} : { inputFormat: { supportsImage: model.imageInput } }),
-    ...(model.systemPromptUpdate
+    ...(Object.keys(inputFormat).length ? { inputFormat } : {}),
+    ...(model.textOutput === undefined ? {} : { outputFormat: { supportsText: model.textOutput } }),
+    ...(apiFormat === "anthropic-messages" && model.systemPromptUpdate
       ? { supportsMidConversationSystem: model.systemPromptUpdate === "in-history" }
       : {}),
   };
   return {
     ...(Object.keys(properties).length ? { properties } : {}),
-    ...(model.maxOutputTokens
+    ...(model.maxOutputTokens && model.contextWindow && model.maxOutputTokens < model.contextWindow
       ? { optionSpecs: { maxOutputTokens: { max: model.maxOutputTokens } } }
       : {}),
   };
@@ -31,6 +35,8 @@ interface Session {
   readonly entries?: readonly Candidate[];
   readonly issue?: DiscoveryIssue;
   readonly busy?: "loading" | "saving";
+  readonly search: string;
+  readonly failed: readonly string[];
   readonly selected: readonly string[];
   readonly added: readonly string[];
 }
@@ -45,6 +51,7 @@ export interface ModelDiscoveryView {
   readonly pending: readonly Candidate[];
   readonly refresh: () => Promise<void>;
   readonly close: () => void;
+  readonly setSearch: (value: string) => void;
   readonly select: (ids: readonly string[]) => void;
   readonly add: () => Promise<void>;
 }
@@ -58,15 +65,16 @@ function requestId() {
 
 export function useModelDiscovery({
   draft,
+  templateId,
   blocked,
   existingIds,
   onAdd,
 }: DiscoveryProps): ModelDiscoveryView {
   const { providerSettingsService: service } = useServices();
-  const { providerId, baseUrl, apiFormat, apiKey } = draft;
+  const { providerId, baseUrl, apiFormat, apiKey, keyScope } = draft;
   const scope = useMemo(
-    () => ({ service, providerId, baseUrl, apiFormat, apiKey, blocked }),
-    [service, providerId, baseUrl, apiFormat, apiKey, blocked],
+    () => ({ service, providerId, templateId, baseUrl, apiFormat, apiKey, keyScope, blocked }),
+    [service, providerId, templateId, baseUrl, apiFormat, apiKey, keyScope, blocked],
   );
   const [session, setSession] = useState<Session | null>(null);
   // 同名供应商也可能属于不同 Environment。新作用域渲染第一帧就不能展示旧候选。
@@ -93,7 +101,7 @@ export function useModelDiscovery({
     if (active.current || blocked) return;
     const attempt = { id: requestId() };
     active.current = attempt;
-    const previous = current ?? { scope, selected: [], added: [] };
+    const previous = current ?? { scope, search: "", failed: [], selected: [], added: [] };
     setSession({ ...previous, issue: undefined, busy: "loading" });
     let result: DiscoveryResult;
     try {
@@ -111,7 +119,14 @@ export function useModelDiscovery({
       return;
     }
     // 刷新后能力和容量可能变化，重新确认而不是沿用旧选择。
-    setSession({ scope, entries: result.entries, added: previous.added, selected: [] });
+    setSession({
+      scope,
+      entries: result.entries,
+      added: previous.added,
+      search: "",
+      failed: [],
+      selected: [],
+    });
   }
 
   const existing = new Set([...existingIds, ...(current?.added ?? [])]);
@@ -121,36 +136,62 @@ export function useModelDiscovery({
   const selected = new Set(current?.selected);
   const pending = eligible.filter((item) => selected.has(item.id));
   const stale = Boolean(current?.entries && current.issue && current.issue !== "save");
+  function setSearch(search: string) {
+    if (!current || active.current) return;
+    setSession({ ...current, search });
+  }
   function select(ids: readonly string[]) {
     if (!current || stale || active.current) return;
-    setSession({ ...current, selected: ids, issue: undefined });
+    setSession({ ...current, selected: ids });
   }
   async function add() {
     if (active.current || !current || !pending.length || stale) return;
     const attempt = {};
     active.current = attempt;
     const added = [...current.added];
+    const failed: string[] = [];
     setSession({ ...current, busy: "saving", issue: undefined });
     try {
       for (const model of pending) {
         if (active.current !== attempt) return;
-        await onAdd(model.id, candidateConfig(model));
-        added.push(model.id);
+        try {
+          await onAdd(model.id, candidateConfig(model, apiFormat));
+          added.push(model.id);
+        } catch {
+          // 一项失败不能中断后续提交，也不能把服务异常（可能包含凭据）带回 UI。
+          failed.push(model.id);
+        }
       }
-      if (active.current === attempt) setSession(null);
-    } catch {
-      if (active.current === attempt) {
-        setSession({
-          ...current,
-          added,
-          selected: current.selected.filter((id) => !added.includes(id)),
-          issue: "save",
-          busy: undefined,
-        });
-      }
+      if (active.current !== attempt) return;
+      // 失败项可能在当前筛选范围之外。恢复完整列表，并保留仅失败项的选择供重试。
+      setSession(
+        failed.length
+          ? {
+              ...current,
+              search: "",
+              failed,
+              added,
+              selected: failed,
+              issue: "save",
+              busy: undefined,
+            }
+          : null,
+      );
     } finally {
       if (active.current === attempt) active.current = null;
     }
   }
-  return { current, stale, existing, eligible, selected, pending, refresh, close, select, add };
+  return {
+    current,
+    stale,
+    existing,
+    eligible,
+    selected,
+    pending,
+    refresh,
+    close,
+    setSearch,
+    select,
+    add,
+  };
 }

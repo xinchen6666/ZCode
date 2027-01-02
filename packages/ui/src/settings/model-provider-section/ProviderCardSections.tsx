@@ -358,6 +358,7 @@ export function ProviderModelsSection({
   onModelEnabledChange,
   onDeleteModel,
   onAddModel,
+  discoveryAction,
   onReorderModelIds,
   settingsRevision = 0,
 }: {
@@ -374,6 +375,7 @@ export function ProviderModelsSection({
   ) => void | Promise<void>;
   onDeleteModel: (modelId: string) => void;
   onModelEnabledChange?: (modelId: string, enabled: boolean) => void | Promise<void>;
+  discoveryAction?: ReactNode;
   onAddModel: (model: ProviderSettingsFormModel) => void | Promise<void>;
   onReorderModelIds?: (modelIds: string[]) => void;
   settingsRevision?: number;
@@ -470,10 +472,11 @@ export function ProviderModelsSection({
 
   return (
     <div>
-      <div className="mb-1 flex flex-wrap items-center justify-between gap-3">
-        <span className="text-ui-base text-foreground-subtle">
+      <div className="mb-1 flex flex-wrap items-center justify-end gap-2">
+        <span className="mr-auto text-ui-base text-foreground-subtle">
           {intl.formatMessage({ id: "settings.modelProvider.models" })}
         </span>
+        {discoveryAction}
         <Button
           type="button"
           variant="secondary"

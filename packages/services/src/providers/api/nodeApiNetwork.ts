@@ -1,3 +1,6 @@
+import { lookup } from "node:dns";
+import type { LookupFunction } from "node:net";
+import { isPublicDiscoveryHost } from "@zcode/provider";
 import { readFile } from "node:fs/promises";
 import { rootCertificates } from "node:tls";
 import { Agent, ProxyAgent, WebSocket, fetch as undiciFetch, type Dispatcher } from "undici";
@@ -16,6 +19,8 @@ export interface HostWebSocketConnection {
 
 export interface HostApiNetworkTransport {
   fetch: typeof fetch;
+  /** Separate direct connection pool for public model catalogs. No fallback to ordinary fetch. */
+  fetchDiscovery?: typeof fetch;
   /**
    * 按与 fetch 相同的代理、No Proxy 与自定义 CA 建立 WebSocket（ws:// 按 http、wss:// 按 https 选路）。
    * 连接复用 fetch 的 dispatcher，transport 释放时随 dispatcher 一起关闭；配置无效时 fail-closed。
@@ -130,6 +135,7 @@ export function createHostApiNetworkTransport(
    */
   const resolveDispatcher = async (
     requestUrl: string,
+    discovery = false,
   ): Promise<{ dispatcher?: Dispatcher; viaProxy: boolean }> => {
     if (disposed) {
       throw new Error("Host API network transport has been disposed");
@@ -151,11 +157,13 @@ export function createHostApiNetworkTransport(
     if (route.kind === "invalid") {
       throw new Error(route.reason);
     }
-    if (route.kind === "direct" && !options.caCertPath) {
+    if (!discovery && route.kind === "direct" && !options.caCertPath) {
       return { viaProxy: false };
     }
 
-    const dispatcherKey = `${route.kind}:${route.kind === "proxy" ? route.proxyUrl : "direct"}:${options.caCertPath ?? ""}`;
+    // 代理自行解析远端地址。直连（含 No Proxy）必须使用隔离连接池，不能复用普通连接绕过 DNS 检查。
+    const publicOnly = discovery && route.kind === "direct";
+    const dispatcherKey = `${publicOnly ? "public" : "default"}:${route.kind}:${route.kind === "proxy" ? route.proxyUrl : "direct"}:${options.caCertPath ?? ""}`;
     let dispatcherPromise = dispatcherPromises.get(dispatcherKey);
     if (!dispatcherPromise) {
       if (disposed) {
@@ -163,7 +171,7 @@ export function createHostApiNetworkTransport(
       }
       const dispatcherGeneration = generation;
       pendingDispatcherCreations += 1;
-      dispatcherPromise = dispatcherFactory(route, options.caCertPath);
+      dispatcherPromise = dispatcherFactory(route, options.caCertPath, publicOnly);
       dispatcherPromises.set(dispatcherKey, dispatcherPromise);
       void dispatcherPromise
         .then((dispatcher) => {
@@ -202,20 +210,28 @@ export function createHostApiNetworkTransport(
     return { dispatcher, viaProxy: route.kind === "proxy" };
   };
 
-  const fetch: typeof globalThis.fetch = async (input, init) => {
-    const requestUrl = input instanceof Request ? input.url : String(input);
-    const { dispatcher } = await resolveDispatcher(requestUrl);
-    if (!dispatcher) {
-      return globalThis.fetch(input as Parameters<typeof fetch>[0], init);
-    }
-    return fetchWithDispatcher(
-      input as unknown as string,
-      {
-        ...init,
-        dispatcher,
-      } as Omit<RequestInit, "dispatcher"> & { dispatcher: Dispatcher },
-    );
-  };
+  const routedFetch =
+    (discovery: boolean): typeof globalThis.fetch =>
+    async (input, init) => {
+      const requestUrl = input instanceof Request ? input.url : String(input);
+      if (discovery) {
+        const target = new URL(requestUrl);
+        if (target.protocol !== "https:" || !isPublicDiscoveryHost(target.hostname)) {
+          throw new Error("Invalid public catalog address");
+        }
+      }
+      const { dispatcher } = await resolveDispatcher(requestUrl, discovery);
+      if (!dispatcher) {
+        return globalThis.fetch(input as Parameters<typeof fetch>[0], init);
+      }
+      return fetchWithDispatcher(
+        input as unknown as string,
+        {
+          ...init,
+          dispatcher,
+        } as Omit<RequestInit, "dispatcher"> & { dispatcher: Dispatcher },
+      );
+    };
 
   const startDispose = (mode: "close" | "destroy"): Promise<void> => {
     if (disposePromise) return disposePromise;
@@ -262,7 +278,8 @@ export function createHostApiNetworkTransport(
   };
 
   return {
-    fetch,
+    fetch: routedFetch(false),
+    fetchDiscovery: routedFetch(true),
     createWebSocket,
     dispose() {
       void startDispose("destroy");
@@ -273,9 +290,24 @@ export function createHostApiNetworkTransport(
   };
 }
 
+// 仅允许实际建立连接所用的 DNS 结果；不能先校验再让网络库二次解析。
+const publicLookup: LookupFunction = (hostname, options, callback) => {
+  lookup(hostname, { ...options, all: true }, (error, addresses) => {
+    if (error) return callback(error, []);
+    const first = addresses[0];
+    if (!first || addresses.some(({ address }) => !isPublicDiscoveryHost(address))) {
+      callback(new Error("Non-public catalog address"), []);
+      return;
+    }
+    if (options.all) callback(null, addresses);
+    else callback(null, first.address, first.family);
+  });
+};
+
 async function createDispatcher(
   route: Exclude<HostProxyRoute, { kind: "invalid" }>,
   caCertPath: string | undefined,
+  publicOnly = false,
 ): Promise<Dispatcher> {
   const customCa = caCertPath ? await readFile(caCertPath, "utf8") : undefined;
   const ca = customCa ? mergeHostApiCaCertificates(customCa) : undefined;
@@ -286,5 +318,6 @@ async function createDispatcher(
       requestTls: ca ? { ca } : undefined,
     });
   }
+  if (publicOnly) return new Agent({ connect: { lookup: publicLookup, ...(ca ? { ca } : {}) } });
   return new Agent({ connect: ca ? { ca } : undefined });
 }

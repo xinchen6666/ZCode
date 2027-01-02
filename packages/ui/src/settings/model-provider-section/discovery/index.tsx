@@ -1,9 +1,11 @@
 import { useId } from "react";
 import { ListPlus, RefreshCw } from "lucide-react";
+import { resolveDiscoveryTarget } from "@zcode/provider";
 import { useZCodeIntl, type IntlInstance } from "@/i18n/IntlProvider.js";
 import { useModelDiscovery } from "@/hooks/useModelDiscovery.js";
 import { Button } from "@/components/ui/button.js";
 import { Checkbox } from "@/components/ui/checkbox.js";
+import { Input } from "@/components/ui/input.js";
 import {
   Dialog,
   DialogContent,
@@ -15,7 +17,20 @@ import {
 } from "@/components/ui/dialog.js";
 import type { Candidate, DiscoveryProps } from "./contract.js";
 
-function describe(model: Candidate, intl: IntlInstance) {
+function formatLabel(apiFormat: string, intl: IntlInstance) {
+  switch (apiFormat) {
+    case "anthropic-messages":
+      return intl.formatMessage({ id: "settings.modelProvider.apiFormat.title.anthropicMessages" });
+    case "openai-chat-completions":
+      return intl.formatMessage({ id: "settings.modelProvider.apiFormat.title.chatCompletions" });
+    case "openai-responses":
+      return intl.formatMessage({ id: "settings.modelProvider.apiFormat.title.responses" });
+    default:
+      return undefined;
+  }
+}
+
+function describe(model: Candidate, intl: IntlInstance, messages: boolean) {
   const label = (name: string, value: string | number = "") =>
     intl.formatMessage({ id: `settings.discovery.${name}` }, { value });
   return [
@@ -23,7 +38,7 @@ function describe(model: Candidate, intl: IntlInstance) {
       ? label("incompatible")
       : model.compatibility === "unknown"
         ? label("unknown")
-        : "Messages",
+        : label("compatible"),
     model.contextWindow && label("context", model.contextWindow),
     model.maxOutputTokens && label("output", model.maxOutputTokens),
     model.textInput && label("textIn"),
@@ -31,8 +46,8 @@ function describe(model: Candidate, intl: IntlInstance) {
     model.textOutput && label("textOut"),
     model.effort?.length && label("effort", model.effort.join(" / ")),
     model.defaultEffort && label("defaultLevel", model.defaultEffort),
-    model.systemPromptUpdate && label("system", model.systemPromptUpdate),
-    model.toolUpdate && label("tools", model.toolUpdate),
+    messages && model.systemPromptUpdate && label("system", model.systemPromptUpdate),
+    messages && model.toolUpdate && label("tools", model.toolUpdate),
   ]
     .filter(Boolean)
     .join(" · ");
@@ -44,25 +59,56 @@ export function ModelDiscovery(props: DiscoveryProps) {
   const text = (id: string, count = 0) =>
     intl.formatMessage({ id: `settings.discovery.${id}` }, { count });
   const { apiFormat, baseUrl, apiKey } = props.draft;
-  const supported =
-    apiFormat === "anthropic-messages" &&
-    /^https:\/\/api\.deepseek\.com\/anthropic\/?$/.test(baseUrl.trim());
+  const target = resolveDiscoveryTarget(baseUrl, apiFormat, props.templateId);
+  const format = formatLabel(apiFormat, intl);
   const hint =
     props.blocked ??
-    (!supported ? "unsupported" : !/^[\x21-\x7e]{1,4096}$/.test(apiKey.trim()) ? "key" : null);
-  const { current, stale, existing, selected, eligible, pending, close, refresh, add, select } =
-    useModelDiscovery(props);
+    (!format
+      ? "protocol"
+      : !target
+        ? "address"
+        : !/^[\x21-\x7e]{1,4096}$/.test(apiKey.trim())
+          ? "key"
+          : null);
+  const {
+    current,
+    stale,
+    existing,
+    selected,
+    eligible,
+    pending,
+    close,
+    refresh,
+    add,
+    setSearch,
+    select,
+  } = useModelDiscovery(props);
   const loading = current?.busy === "loading";
   const saving = current?.busy === "saving";
   const locked = Boolean(current?.busy) || stale;
-  const all = eligible.length > 0 && pending.length === eligible.length;
+  const query = current?.search.trim().toLowerCase() ?? "";
+  const matches = (item: Candidate) =>
+    !query ||
+    item.id.toLowerCase().includes(query) ||
+    Boolean(item.name?.toLowerCase().includes(query));
+  const visible = current?.entries?.filter(matches) ?? [];
+  const selectable = eligible.filter((item) => matches(item) && !selected.has(item.id));
+  const failed = new Set(current?.failed);
+  const retry = pending.length > 0 && pending.every((item) => failed.has(item.id));
   return (
-    <div className="flex flex-wrap items-center gap-2">
+    <div className="flex min-w-0 max-w-full flex-wrap items-center justify-end gap-x-2 gap-y-1">
+      <span
+        id={hintId}
+        className="min-w-0 max-w-48 text-right text-ui-sm wrap-anywhere text-foreground-subtle"
+      >
+        {hint ? text(hint) : <bdi dir="ltr">{target?.host}</bdi>}
+      </span>
       <Dialog open={current !== null} onOpenChange={(open) => (open ? void refresh() : close())}>
         <DialogTrigger asChild>
           <Button
             type="button"
             variant="secondary"
+            className="rounded-lg"
             disabled={Boolean(hint)}
             aria-describedby={hintId}
             data-testid="provider-discover-models"
@@ -77,23 +123,31 @@ export function ModelDiscovery(props: DiscoveryProps) {
             showCloseButton={!saving}
             data-testid="provider-discovery-dialog"
           >
-            <DialogHeader className="pr-7">
+            <DialogHeader className="min-w-0 pr-7 wrap-anywhere">
               <DialogTitle>{text("title")}</DialogTitle>
-              <DialogDescription>{text("description")}</DialogDescription>
+              <DialogDescription>
+                <span className="block text-foreground">
+                  <bdi>{props.providerName}</bdi> · <bdi dir="ltr">{target?.host}</bdi> · {format}
+                </span>
+                {text("description")}
+              </DialogDescription>
             </DialogHeader>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <Button
-                type="button"
-                variant="ghost"
-                disabled={locked || eligible.length === 0}
-                data-testid="discovery-select-all"
-                onClick={() => select(all ? [] : eligible.map((item) => item.id))}
-              >
-                {text(all ? "clear" : "selectAll")}
-              </Button>
+            <div className="flex items-center gap-2">
+              <Input
+                type="search"
+                autoComplete="off"
+                className="rounded-lg compact-web:text-mobile-input-safe"
+                aria-label={text("search")}
+                placeholder={text("search")}
+                data-testid="discovery-search"
+                disabled={Boolean(current.busy) || !current.entries?.length}
+                value={current.search}
+                onChange={(event) => setSearch(event.target.value)}
+              />
               <Button
                 type="button"
                 variant="outline"
+                className="rounded-lg"
                 disabled={Boolean(current.busy)}
                 data-testid="discovery-refresh"
                 onClick={() => void refresh()}
@@ -102,6 +156,33 @@ export function ModelDiscovery(props: DiscoveryProps) {
                 {intl.formatMessage({ id: "common.refresh" })}
               </Button>
             </div>
+            <div className="flex flex-wrap items-center gap-1">
+              <Button
+                type="button"
+                variant="ghost"
+                className="rounded-lg"
+                disabled={locked || !selectable.length}
+                data-testid="discovery-select-all"
+                onClick={() => select([...selected, ...selectable.map((item) => item.id)])}
+              >
+                {text("selectAll")}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                className="rounded-lg"
+                disabled={locked || !pending.length}
+                data-testid="discovery-clear"
+                onClick={() => select([])}
+              >
+                {text("clear")}
+              </Button>
+              {current.entries && (
+                <span className="ml-auto text-ui-sm text-foreground-subtle" aria-live="polite">
+                  {text("total", current.entries.length)} · {text("selected", pending.length)}
+                </span>
+              )}
+            </div>
             {current.busy && (
               <p role="status" className="text-foreground-subtle">
                 {text(current.busy)}
@@ -109,15 +190,20 @@ export function ModelDiscovery(props: DiscoveryProps) {
             )}
             {current.issue && (
               <p role="alert" className="text-destructive">
-                {text(current.issue)} {stale && text("stale")}
+                {text(current.issue, failed.size)} {stale && text("stale")}
               </p>
             )}
             {!current.issue && !loading && current.entries?.length === 0 && (
               <p role="status">{text("empty")}</p>
             )}
-            {Boolean(current.entries?.length) && (
+            {Boolean(current.entries?.length) && !loading && !visible.length && (
+              <p role="status" className="text-foreground-subtle">
+                {text("noMatches")}
+              </p>
+            )}
+            {visible.length > 0 && (
               <ul className="min-h-16 min-w-0 space-y-0.5 overflow-y-auto rounded-xl border border-input-border p-1">
-                {current.entries?.map((item) => {
+                {visible.map((item) => {
                   const added = existing.has(item.id);
                   const disabled = locked || added || item.compatibility === "unsupported";
                   return (
@@ -135,18 +221,20 @@ export function ModelDiscovery(props: DiscoveryProps) {
                             select([...next]);
                           }}
                         />
-                        <span className="min-w-0 flex-1 break-words">
+                        <span className="min-w-0 flex-1 wrap-anywhere">
                           {item.name && item.name !== item.id && (
                             <span className="block font-medium">{item.name}</span>
                           )}
                           <span className="block font-mono break-all">{item.id}</span>
                           <span className="block text-ui-sm text-foreground-subtle">
-                            {describe(item, intl)}
+                            {describe(item, intl, apiFormat === "anthropic-messages")}
                           </span>
                         </span>
-                        {added && (
+                        {added ? (
                           <span className="text-ui-sm text-foreground-subtle">{text("added")}</span>
-                        )}
+                        ) : failed.has(item.id) ? (
+                          <span className="text-ui-sm text-destructive">{text("failed")}</span>
+                        ) : null}
                       </label>
                     </li>
                   );
@@ -157,6 +245,7 @@ export function ModelDiscovery(props: DiscoveryProps) {
               <Button
                 type="button"
                 variant="outline"
+                className="rounded-lg"
                 disabled={saving}
                 onClick={close}
                 data-testid="discovery-cancel"
@@ -165,19 +254,17 @@ export function ModelDiscovery(props: DiscoveryProps) {
               </Button>
               <Button
                 type="button"
+                className="rounded-lg"
                 disabled={locked || !pending.length}
                 onClick={() => void add()}
                 data-testid="discovery-add"
               >
-                {text("add", pending.length)}
+                {text(retry ? "retry" : "add", pending.length)}
               </Button>
             </DialogFooter>
           </DialogContent>
         )}
       </Dialog>
-      <span id={hintId} className="min-w-0 flex-1 basis-48 text-ui-sm text-foreground-subtle">
-        {text(hint ?? "destination")}
-      </span>
     </div>
   );
 }

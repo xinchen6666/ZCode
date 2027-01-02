@@ -111,7 +111,11 @@ export class ProviderRuntime {
       fetch: dependencies.discoveryFetch,
       readProvider: async (id) => {
         await ensureReady();
-        return settingsFacade.getView().providers.find((provider) => provider.providerId === id);
+        return settingsFacade
+          .getView()
+          .providers.find(
+            (provider) => provider.providerId === id && provider.personalConfig != null,
+          );
       },
     });
     this.#disposeDiscovery = discovery.dispose;

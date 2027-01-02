@@ -36,7 +36,11 @@ before(async () => {
     resolve: {
       alias: { "@": fileURLToPath(new URL("../../src", import.meta.url)).replaceAll("\\", "/") },
     },
-    optimizeDeps: { entries: [entry.slice(1)] },
+    optimizeDeps: {
+      entries: [entry.slice(1)],
+      // 公共 provider 包和输入控件引入的依赖在首屏加载前完成优化，防止冷启动重载。
+      include: ["zod", "class-variance-authority", "clsx", "tailwind-merge"],
+    },
     server: { host: "127.0.0.1", port: 0 },
   });
   await server.listen();
@@ -83,7 +87,7 @@ test(
               ];
         return route.fulfill({ json: { ok: true, entries } });
       });
-      await page.goto(`${origin}discovery?locale=ja-JP&late`);
+      await page.goto(`${origin}discovery?locale=ja-JP&late&official`);
       const key = page.getByLabel("Synthetic key");
       const trigger = page.getByTestId("provider-discover-models");
       const dialog = page.getByTestId("provider-discovery-dialog");
@@ -91,6 +95,7 @@ test(
       assert.equal((await trigger.innerText()).trim(), "Get models");
       await trigger.press("Enter");
       await dialog.getByText(/No models were returned/).waitFor();
+      assert.match(await dialog.innerText(), /api\.deepseek\.com/);
       await page.keyboard.press("Escape");
       await dialog.waitFor({ state: "hidden" });
       await trigger.press("Enter");
@@ -153,8 +158,17 @@ for (const [locale, width] of [
             contextWindow: 64000,
             maxOutputTokens: 8000,
             imageInput: true,
+            textInput: true,
+            textOutput: true,
+            effort: ["medium", "high"],
           },
           { id: "id-only", compatibility: "unknown" },
+          {
+            id: "vendor/name:free",
+            name: "Long".repeat(28),
+            compatibility: "unknown",
+            contextWindow: 32000,
+          },
         ],
       };
       try {
@@ -204,6 +218,8 @@ for (const [locale, width] of [
         );
         assert.ok(await trigger.isDisabled());
         await page.getByLabel("Synthetic key").fill("synthetic-current");
+        assert.ok(await trigger.isEnabled());
+        assert.match(await page.locator("body").innerText(), /catalog\.invalid/);
         assert.equal(reads, 0);
         await trigger.click();
         await started.promise;
@@ -219,35 +235,84 @@ for (const [locale, width] of [
         const box = (name) => dialog.getByRole("checkbox", { name, exact: true });
         assert.ok(await box("preexisting").isDisabled());
         assert.ok(await box("incompatible").isDisabled());
-        assert.ok((await dialog.innerText()).includes("<b>Plain text</b>"));
+        const content = await dialog.innerText();
+        assert.match(content, /Test catalog/);
+        assert.match(content, locale === "zh-CN" ? /共 5 个模型/ : /5 models/);
+        assert.match(content, /catalog\.invalid/);
+        assert.match(content, /Responses/);
+        assert.doesNotMatch(content, /synthetic-current|settings\.discovery|DeepSeek|Messages/);
+        assert.ok(content.includes("<b>Plain text</b>"));
         assert.ok(await dialog.evaluate((node) => node.scrollWidth <= node.clientWidth));
-        await page.getByTestId("discovery-select-all").click();
+        const search = dialog.getByTestId("discovery-search");
+        const selectAll = dialog.getByTestId("discovery-select-all");
+        await search.fill("PLAIN text");
+        assert.equal(await dialog.getByRole("checkbox").count(), 1);
+        await box("new").press("Space");
+        await search.fill("VENDOR/");
+        await selectAll.click();
+        assert.match(await add.innerText(), /2/);
+        await search.fill("no-match");
+        assert.equal(await dialog.getByRole("checkbox").count(), 0);
+        assert.ok(await selectAll.isDisabled());
+        await dialog.getByTestId("discovery-clear").click();
+        assert.ok(await add.isDisabled());
+        await search.fill("");
+        assert.equal(await box("new").getAttribute("aria-checked"), "false");
+        assert.equal(await box("vendor/name:free").getAttribute("aria-checked"), "false");
+        await selectAll.click();
+        assert.match(await add.innerText(), /3/);
         await page.getByTestId("discovery-refresh").click();
         await dialog.getByRole("alert").waitFor();
         assert.ok(await add.isDisabled());
         assert.ok(await box("new").isVisible());
+        assert.ok(await box("new").isDisabled());
+        assert.match(
+          await dialog.getByRole("alert").innerText(),
+          locale === "zh-CN" ? /频繁/ : /rate limit/i,
+        );
         assert.equal(await box("late").count(), 0);
         assert.equal(saves.length, 0);
         await page.getByTestId("discovery-refresh").click();
         await dialog.getByRole("alert").waitFor({ state: "hidden" });
-        await page.getByTestId("discovery-select-all").click();
+        await dialog
+          .locator('[data-discovered-model="new"] [aria-checked="false"]:enabled')
+          .waitFor();
+        assert.ok(await add.isDisabled());
+        await selectAll.click();
+        // 筛选不能丢失隐藏选择，失败后要重新看到该模型和逐项重试提示。
+        await search.fill("vendor/");
         await add.click();
         await dialog.getByRole("alert").waitFor();
         assert.ok(!(await dialog.innerText()).includes("synthetic-private-error"));
         assert.ok(await box("new").isDisabled());
+        assert.ok(await box("vendor/name:free").isDisabled());
+        assert.match(
+          await dialog.locator('[data-discovered-model="id-only"]').innerText(),
+          locale === "zh-CN" ? /失败/ : /failed/i,
+        );
+        assert.match(await add.innerText(), locale === "zh-CN" ? /重试/ : /retry/i);
         assert.equal(await box("id-only").getAttribute("aria-checked"), "true");
         await add.click();
         await dialog.waitFor({ state: "hidden" });
         assert.deepEqual(
           saves.map(({ id }) => id),
-          ["new", "id-only", "id-only"],
+          ["new", "id-only", "vendor/name:free", "id-only"],
         );
         assert.deepEqual(saves[0].config, {
-          properties: { contextWindow: 64000, inputFormat: { supportsImage: true } },
+          properties: {
+            contextWindow: 64000,
+            inputFormat: { supportsImage: true, supportsText: true },
+            outputFormat: { supportsText: true },
+          },
           optionSpecs: { maxOutputTokens: { max: 8000 } },
         });
-        assert.deepEqual(saves[2].config, {});
-        assert.equal(await page.getByTestId("saved").innerText(), "preexisting,new,id-only");
+        assert.deepEqual(saves[1].config, {});
+        assert.deepEqual(saves[2].config, { properties: { contextWindow: 32000 } });
+        assert.deepEqual(saves[3].config, {});
+        assert.equal(
+          await page.getByTestId("saved").innerText(),
+          "preexisting,new,vendor/name:free,id-only",
+        );
       } finally {
         delayed.resolve();
         await page.close();
@@ -255,3 +320,123 @@ for (const [locale, width] of [
     },
   );
 }
+
+test(
+  "invalid drafts, missing endpoints and older Hosts preserve manual fallback",
+  { timeout: 60000 },
+  async () => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 800 } });
+    const origin = server.resolvedUrls.local[0];
+    let reads = 0;
+    try {
+      await page.route("**/*", (route) => {
+        const url = route.request().url();
+        if (!url.startsWith(origin)) return route.abort();
+        if (url.endsWith("/fake/list")) {
+          reads++;
+          return route.fulfill({ json: { ok: false, code: "missing" } });
+        }
+        return route.continue();
+      });
+      const trigger = page.getByTestId("provider-discover-models");
+      const dialog = page.getByTestId("provider-discovery-dialog");
+      const key = page.getByLabel("Synthetic key");
+      const base = page.getByLabel("Synthetic base");
+      const format = page.getByLabel("Synthetic format");
+      await page.goto(`${origin}discovery?locale=zh-CN`);
+      await key.fill("synthetic-current");
+      const previous = await base.inputValue();
+      for (const invalid of ["", "http://catalog.invalid", "https://catalog.invalid/?key=unsafe"]) {
+        await base.fill(invalid);
+        assert.ok(await trigger.isDisabled());
+        assert.doesNotMatch(await page.locator("body").innerText(), /unsafe|synthetic-current/);
+      }
+      await base.fill(previous);
+      await format.fill("google-interactions");
+      assert.ok(await trigger.isDisabled());
+      await format.fill("openai-chat-completions");
+      assert.ok(await trigger.isEnabled());
+      await format.fill("anthropic-messages");
+      assert.ok(await trigger.isEnabled());
+      await format.fill("openai-responses");
+      assert.equal(reads, 0);
+      await trigger.click();
+      await dialog.getByRole("alert").waitFor();
+      assert.match(await dialog.getByRole("alert").innerText(), /\/v1/);
+      await page.getByTestId("discovery-cancel").click();
+      await page.goto(`${origin}discovery?locale=zh-CN&legacy`);
+      await key.fill("synthetic-current");
+      await trigger.click();
+      await dialog.getByRole("alert").waitFor();
+      assert.match(await dialog.getByRole("alert").innerText(), /手动添加/);
+      assert.equal(reads, 1);
+    } finally {
+      await page.close();
+    }
+  },
+);
+
+test(
+  "changing protocol discards selection; changing path during save stops remaining writes",
+  { timeout: 60000 },
+  async () => {
+    const page = await browser.newPage();
+    const origin = server.resolvedUrls.local[0];
+    const writes = [];
+    const firstWrite = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    try {
+      await page.route("**/*", async (route) => {
+        const url = route.request().url();
+        if (!url.startsWith(origin)) return route.abort();
+        if (url.endsWith("/fake/list"))
+          return route.fulfill({
+            json: {
+              ok: true,
+              entries: ["first", "second"].map((id) => ({ id, compatibility: "unknown" })),
+            },
+          });
+        if (url.endsWith("/fake/save")) {
+          writes.push(route.request().postDataJSON().id);
+          firstWrite.resolve();
+          await release.promise;
+          return route.fulfill({ json: {} });
+        }
+        return route.continue();
+      });
+      const update = (field, value) =>
+        page.getByLabel(field).evaluate((input, next) => {
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(
+            input,
+            next,
+          );
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+        }, value);
+      await page.goto(`${origin}discovery?locale=en-US`);
+      await page.getByLabel("Synthetic key").fill("synthetic-current");
+      const trigger = page.getByTestId("provider-discover-models");
+      const dialog = page.getByTestId("provider-discovery-dialog");
+      const add = dialog.getByTestId("discovery-add");
+      await trigger.click();
+      await dialog.getByTestId("discovery-select-all").click();
+      await update("Synthetic format", "openai-chat-completions");
+      await dialog.waitFor({ state: "hidden" });
+      await page.getByLabel("Synthetic format").fill("openai-responses");
+      await trigger.click();
+      await dialog.getByRole("checkbox", { name: "first" }).waitFor();
+      assert.ok(await add.isDisabled());
+      await dialog.getByTestId("discovery-select-all").click();
+      await add.click();
+      await firstWrite.promise;
+      assert.ok(await add.isDisabled());
+      await update("Synthetic base", "https://catalog.invalid/other/v1/");
+      await dialog.waitFor({ state: "hidden" });
+      release.resolve();
+      await page.getByText("preexisting,first", { exact: true }).waitFor();
+      assert.deepEqual(writes, ["first"]);
+    } finally {
+      release.resolve();
+      await page.close();
+    }
+  },
+);

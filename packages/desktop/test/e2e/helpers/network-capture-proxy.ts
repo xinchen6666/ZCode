@@ -95,6 +95,8 @@ export interface E2ENetworkCaptureProxy {
   caCertPath: string;
   env: Record<string, string>;
   proxyUrl: string;
+  /** 读取已到达代理的请求数，不等待落盘，也不暴露原始请求。 */
+  requestCount(host: string): number;
   stop(): Promise<void>;
 }
 
@@ -116,6 +118,8 @@ interface StartNetworkCaptureProxyOptions {
 export interface E2ENetworkCaptureResponseMock {
   /** case-local 回放可按请求体选择固定响应，仍经真实 HTTPS/鉴权/SDK 路径。 */
   body: string | ((requestBody: string) => string);
+  /** 仅测试进程内比较合成 Bearer；不写入抓包记录、错误文本或响应。 */
+  expectedBearer?: string;
   headers?: Record<string, string> | ((requestBody: string) => Record<string, string>);
   host?: string;
   method?: string;
@@ -276,6 +280,22 @@ export async function startE2ENetworkCaptureProxy(
 
     const mockResponse = findResponseMock(record, options.responseMocks);
     if (mockResponse) {
+      if (mockResponse.expectedBearer !== undefined) {
+        // 已脱敏的记录只能证明存在认证头，不能区分两个实例。只在匹配的 HTTPS 路由中
+        // 比较唯一的原始 Bearer，错凭据或混入其它凭据时返回固定错误，不透传给上游。
+        const headers = ctx.clientToProxyRequest.headersDistinct;
+        if (
+          record.protocol !== "https" ||
+          record.path !== mockResponse.path ||
+          headers.authorization?.length !== 1 ||
+          headers.authorization[0] !== `Bearer ${mockResponse.expectedBearer}` ||
+          headers["x-api-key"] ||
+          headers.cookie
+        ) {
+          serveResponseMock(ctx, record, { path: record.path, statusCode: 401, body: "{}" });
+          return;
+        }
+      }
       serveResponseMock(ctx, record, mockResponse);
       return;
     }
@@ -323,6 +343,9 @@ export async function startE2ENetworkCaptureProxy(
     caCertPath,
     env,
     proxyUrl,
+    requestCount(hostname) {
+      return [...records.values()].filter((record) => record.host === hostname).length;
+    },
     async stop() {
       proxy.close();
       writeArtifact();
